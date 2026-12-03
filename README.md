@@ -161,3 +161,10 @@ long-lived NuGet API key is stored in GitHub.
 ## License
 
 FuseDotNet is distributed under the [MIT License](https://github.com/LTRData/FuseDotNet/blob/master/LICENSE.txt).
+
+## Developer documentation
+
+- [Build and test instructions](BUILD.md)
+- [Architecture](ARCHITECTURE.md)
+- [Contributing](CONTRIBUTING.md)
+- [AI coding agent instructions](AGENTS.md)
