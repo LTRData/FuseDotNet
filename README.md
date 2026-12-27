@@ -127,7 +127,8 @@ The [platform workflow](.github/workflows/platform-tests.yml) also runs live mou
 on Linux and FreeBSD, tests multiple libfuse releases, checks i386 and ARM32 native
 layouts and runs both shim suites on FreeBSD x64. Linux i386 runs the library
 checks under [32-bit Mono](BUILD.md#mono-library-checks) on an x64 host. [ARM32 .NET tests](BUILD.md#arm32-runtime-checks)
-cover both 32-bit and 64-bit timestamps on Debian 12 and 13. See [platform checks](BUILD.md#platform-checks)
+cover both timestamp layouts and [live mounts](Tests/LiveTests/README.md#arm32-on-a-64-bit-linux-host)
+using Debian 12 and 13 libraries. See [platform checks](BUILD.md#platform-checks)
 for the test environments and coverage.
 
 NuGet publishing is a separate, tag-triggered operation. After merging

@@ -163,9 +163,12 @@ jobs:
           - debian: bookworm
             time_bits: 32
             libraries: libicu72 libssl3
+            # libfuse 3.14.0 cannot negotiate shared direct I/O mappings.
+            require_mmap: '0'
           - debian: trixie
             time_bits: 64
             libraries: libicu76 libssl3t64
+            require_mmap: '1'
     env:
       IMAGE: debian:${{ matrix.debian }}-slim
       ARM32_TIME_BITS: ${{ matrix.time_bits }}
@@ -180,34 +183,48 @@ jobs:
       - name: Publish self-contained ARM32 tests using the ARM64 SDK
         run: |
           for framework in net10.0 net11.0; do
-            for suite in CallbackTests OpenFlagsTests; do
+            for suite in CallbackTests OpenFlagsTests LiveTests; do
               dotnet publish "Tests/$suite/FuseDotNet.$suite.csproj" -c Debug -f "$framework" \
                 -p:TargetFrameworks="$framework" -r linux-arm --self-contained \
                 -o "Tests/Debug/arm/$framework/$suite"
             done
           done
-      - name: Check for ARMv7 execution and enable QEMU if needed
+      - name: Prepare host FUSE and enable QEMU if needed
         run: |
+          sudo apt-get update
+          sudo apt-get install -y fuse3
+          uname -a
+          fusermount3 --version
+          id -un
+          test -c /dev/fuse && test -r /dev/fuse && test -w /dev/fuse
           docker pull --platform linux/arm/v7 "$IMAGE"
           if docker run --rm --platform linux/arm/v7 "$IMAGE" /bin/true; then
             echo "Runner already supports ARMv7 execution"
           else
             echo "Enabling QEMU for ARMv7 execution"
-            sudo apt-get update
             sudo apt-get install -y qemu-user-static
             # Ubuntu ships the ARM rule disabled on ARM64 hosts.
             sudo /usr/lib/systemd/systemd-binfmt /usr/share/doc/qemu-user-static/qemu-arm.conf
             docker run --rm --platform linux/arm/v7 "$IMAGE" /bin/true
+            echo "QEMU_ARM=/usr/bin/qemu-arm-static" >> "$GITHUB_ENV"
           fi
       - name: Compile armhf shims and run callback and MirrorFs tests
         run: |
+          mkdir "$RUNNER_TEMP/armhf"
           docker run --rm --platform linux/arm/v7 -v "$GITHUB_WORKSPACE/Tests:/src/Tests:ro" -w /work \
+            -v "$RUNNER_TEMP/armhf:/armhf" \
             -e ARM32_TIME_BITS -e RUNTIME_LIBRARIES "$IMAGE" sh -eu -c '
               test "$(dpkg --print-architecture)" = armhf
               apt-get update
               apt-get install -y --no-install-recommends gcc libc6-dev pkg-config fuse3 libfuse3-dev \
                 libstdc++6 zlib1g libgssapi-krb5-2 $RUNTIME_LIBRARIES
               pkg-config --modversion fuse3
+              # Export the loader and libraries for the unprivileged server on the host.
+              cp -L /lib/arm-linux-gnueabihf/*.so.* /armhf/
+              if [ ! /lib -ef /usr/lib ]; then
+                cp -L /usr/lib/arm-linux-gnueabihf/*.so.* /armhf/
+              fi
+              cp -L /usr/lib/arm-linux-gnueabihf/libfuse3.so /armhf/
               # Match the time ABI of the distribution libfuse package.
               export FUSE_CFLAGS="$(pkg-config --cflags fuse3) -U_TIME_BITS -D_TIME_BITS=$ARM32_TIME_BITS"
               cp -R /src/Tests .
@@ -218,6 +235,15 @@ jobs:
                 done
               done
             '
+      - name: Run unprivileged ARM32 live mounts with the host client
+        env:
+          REQUIRE_DIRECT_IO_MMAP: ${{ matrix.require_mmap }}
+        run: |
+          export TMPDIR="$HOME" ARMHF_LIBRARY_PATH="$RUNNER_TEMP/armhf"
+          for framework in net10.0 net11.0; do
+            TEST_TARGET_FRAMEWORK="$framework" TEST_PUBLISH_DIR="Tests/Debug/arm/$framework/LiveTests" \
+              sh Tests/LiveTests/run.sh
+          done
 
   freebsd:
     name: FreeBSD 15 x64 shims and live mount (.NET 10)

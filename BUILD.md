@@ -33,7 +33,7 @@ The [platform workflow](.github/workflows/platform-tests.yml) adds the following
 - Ubuntu 26.04 x64 and ARM64 run both shim suites and the [Linux live tests](Tests/LiveTests/README.md) on .NET 10 and 11. Live tests check open files after replacement and unlink, direct I/O and shared mappings. CI sets `REQUIRE_DIRECT_IO_MMAP=1` so both mapping modes must run.
 - Linux x64 runs both shim suites against pinned libfuse releases from 3.10.5 through 3.18.2. The matrix covers the bitfield change between 3.14.0 and 3.14.1 and the file handle alignment change in 3.17.
 - Each release also supplies the headers for [compile-time layout checks](Tests/CallbackTests/layout32.c) using Linux i386 and ARM32 cross-compilers.
-- Debian 12 and 13 armhf containers run both [ARM32 suites](#arm32-runtime-checks) on .NET 10 and 11. The jobs cover both timestamp layouts and include the MirrorFs regression checks.
+- Debian 12 and 13 armhf containers run both [ARM32 suites](#arm32-runtime-checks) on .NET 10 and 11. The jobs also run [ARM32 live mounts](Tests/LiveTests/README.md#arm32-on-a-64-bit-linux-host) with the host's mount helper and C client.
 - Debian 12 and 13 i386 containers run the [Mono library checks](#mono-library-checks) on x64 hosts. Their libfuse packages exercise both the compact and padded file information layouts.
 - A FreeBSD 15 amd64 VM runs both shim suites and the [FreeBSD live mount test](Tests/LiveTests/README.md#freebsd) on .NET 10. Install `dotnet`, `fusefs-libs3` and `pkgconf` from the latest package branch. Only the live test needs the `fusefs` kernel module and mount permissions.
 
@@ -62,7 +62,7 @@ for suite in CallbackTests OpenFlagsTests; do
 done
 ```
 
-`ARM32_TIME_BITS` is a test assertion. The library independently determines the layout from the inode offset used by the loaded libfuse. No runtime configuration or live mount is needed for these checks.
+`ARM32_TIME_BITS` is a test assertion. The library independently determines the layout from the inode offset used by the loaded libfuse. The shim checks above need no mount privileges. For the live phase the host needs access to `/dev/fuse` and a working `fusermount3`. Debian 13 requires both direct I/O mapping modes. Debian 12 allows the positive mapping check to skip with libfuse 3.14.0.
 
 ## Mono library checks
 

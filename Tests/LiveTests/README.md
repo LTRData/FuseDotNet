@@ -23,11 +23,41 @@ TEST_TARGET_FRAMEWORK=net11.0 sh Tests/LiveTests/run.sh
 
 The first mount checks that shared mmap fails. The second
 requests DirectIoAllowMmap when advertised and verifies a shared mapping can read the file.
-Use a recent Linux kernel and libfuse 3.18.x to exercise both cases. A SKIP means the positive
+Use a recent Linux kernel and libfuse 3.17.2 or 3.18.x to exercise both cases. A SKIP means the positive
 mapping case still needs qualification. Set `REQUIRE_DIRECT_IO_MMAP=1` to fail when the
 capability is unavailable. The [platform workflow](../../.github/workflows/platform-tests.yml)
 requires both cases on Ubuntu 26.04 x64 and ARM64. Local runs remain opt-in and require no
 changes to the default MirrorFs configuration.
+
+### ARM32 on a 64-bit Linux host
+
+The [ARM32 jobs](../../.github/workflows/platform-tests.yml) publish the server for
+`linux-arm` on .NET 10 and 11. Each Debian container supplies its own ARM32 loader,
+libfuse and runtime dependencies. The regular runner account starts the server outside
+Docker, using native ARMv7 execution when available and QEMU otherwise. The host runs
+`fusermount3` and the C client. Only the server uses the ARM32 libraries.
+
+Debian 12 uses 32-bit time and a 104-byte `stat`. Its libfuse 3.14.0 supports the
+handle tests and mapping rejection. The mapping-allowed check skips when the capability
+is absent. Debian 13 uses 64-bit time and a 112-byte `stat`. Both mapping modes must
+pass there. The server verifies the process architecture, pointer width and selected
+`stat` size before mounting.
+
+To reproduce the Debian 13 run, use the workflow's library export step to populate
+`ARMHF_LIBRARY_PATH` with the loader and shared libraries, including `libfuse3.so`.
+Set `QEMU_ARM` to the path of a user-mode ARM emulator if the host needs one.
+
+```sh
+export TEST_TARGET_FRAMEWORK=net10.0 TEST_PUBLISH_DIR=Tests/Debug/arm/net10.0/LiveTests
+dotnet publish Tests/LiveTests/FuseDotNet.LiveTests.csproj -c Debug -f "$TEST_TARGET_FRAMEWORK" \
+    -p:TargetFrameworks="$TEST_TARGET_FRAMEWORK" -r linux-arm --self-contained -o "$TEST_PUBLISH_DIR"
+export ARMHF_LIBRARY_PATH="$PWD/armhf" ARM32_TIME_BITS=64 REQUIRE_DIRECT_IO_MMAP=1
+sh Tests/LiveTests/run.sh
+```
+
+For Debian 12 use its libraries with `ARM32_TIME_BITS=32` and `REQUIRE_DIRECT_IO_MMAP=0`.
+The script copies the loader into the publish directory so the .NET app host can find
+the application DLL beside it.
 
 ## FreeBSD
 
