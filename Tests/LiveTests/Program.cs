@@ -1,11 +1,28 @@
 using FuseDotNet;
 using LTRData.Extensions.Native.Memory;
 using MirrorFs;
+using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 
 if ((!OperatingSystem.IsLinux() && !OperatingSystem.IsFreeBSD()) || args.Length != 3)
 {
     return 2;
+}
+
+if (Environment.GetEnvironmentVariable("ARM32_TIME_BITS") is { } timeBits)
+{
+    var expectedSize = timeBits switch
+    {
+        "32" => 104,
+        "64" => 112,
+        _ => throw new ArgumentException("Expected 32 or 64 for ARM32_TIME_BITS.")
+    };
+    Console.WriteLine($"Live server .NET {Environment.Version}, process {RuntimeInformation.ProcessArchitecture}, pointer size {IntPtr.Size}, stat {FuseFileStat.NativeStructSize} bytes");
+    if (RuntimeInformation.ProcessArchitecture != Architecture.Arm || IntPtr.Size != 4 || FuseFileStat.NativeStructSize != expectedSize)
+    {
+        Console.Error.WriteLine($"Expected an ARM32 server with the time{timeBits} libfuse layout.");
+        return 2;
+    }
 }
 
 using var operations = new DirectIoMirror(args[0], args[2] == "allow");

@@ -24,9 +24,22 @@ for tool in cc timeout truncate $tools; do
     command -v "$tool" >/dev/null || { echo "Missing $tool" >&2; exit 1; }
 done
 target=${TEST_TARGET_FRAMEWORK:-net10.0}
-dotnet=${DOTNET:-dotnet}
-"$dotnet" build Tests/LiveTests/FuseDotNet.LiveTests.csproj -c Debug -f "$target" -p:TargetFrameworks="$target"
-server="$PWD/Tests/Debug/$target/FuseDotNet.LiveTests.dll"
+# Assemble the foreground server command before changing to the mount workspace.
+if [ -n "${ARMHF_LIBRARY_PATH:-}" ]; then
+    publish=$(cd -P "${TEST_PUBLISH_DIR:?Set TEST_PUBLISH_DIR to the published linux-arm server directory}" && pwd)
+    libs=$(cd -P "$ARMHF_LIBRARY_PATH" && pwd)
+    # When invoked through ld.so, the .NET app host looks for its DLL beside the loader.
+    loader="$publish/ld-linux-armhf.so.3"
+    cp "$libs/ld-linux-armhf.so.3" "$loader"
+    set -- "$loader" --library-path "$libs" "$publish/FuseDotNet.LiveTests"
+    if [ -n "${QEMU_ARM:-}" ]; then
+        set -- "$QEMU_ARM" "$@"
+    fi
+else
+    dotnet=${DOTNET:-dotnet}
+    "$dotnet" build Tests/LiveTests/FuseDotNet.LiveTests.csproj -c Debug -f "$target" -p:TargetFrameworks="$target"
+    set -- "$dotnet" "$PWD/Tests/Debug/$target/FuseDotNet.LiveTests.dll"
+fi
 # Some fusermount3 profiles allow mounts under /run/user but restrict /var/tmp.
 work_root=${TMPDIR:-}
 if [ -z "$work_root" ]; then
@@ -61,7 +74,7 @@ for mode in $modes; do
     printf abcdef > backing/unlink
     printf M > backing/map
     truncate -s 4096 backing/map
-    "$dotnet" "$server" "$work/backing" "$work/mount" "$mode" > server.log 2>&1 &
+    "$@" "$work/backing" "$work/mount" "$mode" > server.log 2>&1 &
     pid=$!
     attempts=0
     until is_mounted; do
