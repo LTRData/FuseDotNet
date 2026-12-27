@@ -25,7 +25,19 @@ for tool in cc timeout truncate $tools; do
 done
 target=${TEST_TARGET_FRAMEWORK:-net10.0}
 # Assemble the foreground server command before changing to the mount workspace.
-if [ -n "${ARMHF_LIBRARY_PATH:-}" ]; then
+if [ "$target" = netstandard2.1 ]; then
+    publish=$(cd -P "${TEST_PUBLISH_DIR:?Set TEST_PUBLISH_DIR to the published Mono server directory}" && pwd)
+    if [ -n "${MONO_I386_PATH:-}" ]; then
+        # Use the Debian runtime only for the server. The helper and client run on the host.
+        mono_root=$(cd -P "$MONO_I386_PATH" && pwd)
+        libs="$mono_root/lib"
+        set -- env "MONO_PATH=$libs/mono/4.5:$libs/mono/4.5/Facades" "MONO_CFG_DIR=$mono_root/etc" \
+            "$libs/ld-linux.so.2" --library-path "$libs" "$mono_root/bin/mono-sgen"
+    else
+        set -- mono
+    fi
+    set -- "$@" "$publish/FuseDotNet.LiveTests.dll"
+elif [ -n "${ARMHF_LIBRARY_PATH:-}" ]; then
     publish=$(cd -P "${TEST_PUBLISH_DIR:?Set TEST_PUBLISH_DIR to the published linux-arm server directory}" && pwd)
     libs=$(cd -P "$ARMHF_LIBRARY_PATH" && pwd)
     # When invoked through ld.so, the .NET app host looks for its DLL beside the loader.
