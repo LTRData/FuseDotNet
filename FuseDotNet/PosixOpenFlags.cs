@@ -1,3 +1,4 @@
+using FuseDotNet.Extensions;
 using System;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
@@ -101,8 +102,7 @@ public readonly struct PosixOpenFlags(int value) : IEquatable<PosixOpenFlags>
                     throw new PlatformNotSupportedException($"Current process architecture {RuntimeInformation.ProcessArchitecture} not supported by FuseDotNet library");
             }
         }
-#if NETCOREAPP
-        else if (RuntimeInformation.IsOSPlatform(OSPlatform.FreeBSD) && RuntimeInformation.ProcessArchitecture == Architecture.X64)
+        else if (FuseHelper.IsFreeBsd && RuntimeInformation.ProcessArchitecture == Architecture.X64)
         {
             NonBlocking = 0x00000004;
             Append = 0x00000008;
@@ -118,7 +118,6 @@ public readonly struct PosixOpenFlags(int value) : IEquatable<PosixOpenFlags>
             CloseOnExec = 0x00100000;
             DataSync = 0x01000000;
         }
-#endif
         else
         {
             throw new PlatformNotSupportedException($"Current platform {RuntimeInformation.OSDescription} {RuntimeInformation.ProcessArchitecture} not supported by FuseDotNet library");
@@ -157,12 +156,11 @@ public readonly struct PosixOpenFlags(int value) : IEquatable<PosixOpenFlags>
 
     private static PosixOpenFlags FreeBSDFlag(int value)
     {
-#if NETCOREAPP
-        if (RuntimeInformation.IsOSPlatform(OSPlatform.FreeBSD))
+        if (FuseHelper.IsFreeBsd)
         {
             return new(value);
         }
-#endif
+
         throw new PlatformNotSupportedException("This open flag is available only on FreeBSD");
     }
 }

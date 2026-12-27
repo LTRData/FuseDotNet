@@ -63,14 +63,12 @@ public readonly struct PosixResult(int value) : IEquatable<PosixResult>
             ENOSYS = LinuxResult.ENOSYSValue;
             ENAMETOOLONG = LinuxResult.ENAMETOOLONGValue;
         }
-#if NETCOREAPP
-        else if (RuntimeInformation.IsOSPlatform(OSPlatform.FreeBSD))
+        else if (FuseHelper.IsFreeBsd)
         {
             ENOTSUP = FreeBSDResult.ENOTSUPValue;
             ENOSYS = FreeBSDResult.ENOSYSValue;
             ENAMETOOLONG = FreeBSDResult.ENAMETOOLONGValue;
         }
-#endif
         else
         {
             throw new PlatformNotSupportedException($"Current platform {RuntimeInformation.OSDescription} {RuntimeInformation.OSArchitecture} not supported by FuseDotNet library");

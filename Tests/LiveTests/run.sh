@@ -124,7 +124,17 @@ for mode in $modes; do
         timeout 20 ./client "$mode"
         ran_client=1
     fi
-    unmount_test
+    if [ "$mode" = freebsd ]; then
+        # Exercise the same runtime as the server. Keep umount for cleanup on failure.
+        timeout 10 "$@" --unmount "$work/mount"
+        if is_mounted; then
+            echo "FAIL: Fuse.Unmount left the test filesystem mounted" >&2
+            exit 1
+        fi
+        echo "PASS: Fuse.Unmount removed the FreeBSD mount"
+    else
+        unmount_test
+    fi
     wait "$pid"
     pid=
     # Release can run after close returns. Check after both handles are gone.

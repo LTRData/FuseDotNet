@@ -4,11 +4,20 @@ using MirrorFs;
 using System.Runtime.InteropServices;
 #if NETCOREAPP
 using System.Runtime.Versioning;
-
-if ((!OperatingSystem.IsLinux() && !OperatingSystem.IsFreeBSD()) || args.Length != 3)
-#else
-if (!RuntimeInformation.IsOSPlatform(OSPlatform.Linux) || args.Length != 3)
 #endif
+
+if (!RuntimeInformation.IsOSPlatform(OSPlatform.Linux) && !RuntimeInformation.IsOSPlatform(OSPlatform.Create("FREEBSD")))
+{
+    return 2;
+}
+
+if (args is ["--unmount", var mountPoint] && RuntimeInformation.IsOSPlatform(OSPlatform.Create("FREEBSD")))
+{
+    Fuse.Unmount(mountPoint);
+    return 0;
+}
+
+if (args.Length != 3)
 {
     return 2;
 }
@@ -60,13 +69,11 @@ internal sealed class DirectIoMirror(string root, bool allowMmap) : MirrorFsOper
     public new void Init(ref FuseConnInfo info, ref FuseConfig config)
     {
         base.Init(ref info, ref config);
-#if NETCOREAPP
-        if (OperatingSystem.IsFreeBSD())
+        if (!RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
         {
             // FreeBSD supports shared mappings without Linux's opt-in capability.
             return;
         }
-#endif
 
         var capability = FuseCapabilities.DirectIoAllowMmap;
         info.want &= ~capability;

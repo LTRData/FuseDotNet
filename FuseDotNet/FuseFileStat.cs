@@ -1,4 +1,5 @@
-﻿using FuseDotNet.Native;
+﻿using FuseDotNet.Extensions;
+using FuseDotNet.Native;
 using System;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
@@ -49,13 +50,11 @@ public struct FuseFileStat
                 NativeStructSize = sizeof(Linux32Time64FileStat.Arm);
             }
         }
-#if NETCOREAPP
-        else if (RuntimeInformation.IsOSPlatform(OSPlatform.FreeBSD) && RuntimeInformation.ProcessArchitecture == Architecture.X64)
+        else if (FuseHelper.IsFreeBsd && RuntimeInformation.ProcessArchitecture == Architecture.X64)
         {
             pMarshalToNative = (nint pNative, in FuseFileStat stat) => ((FreeBSDX64FileStat*)pNative)->Initialize(stat);
             NativeStructSize = sizeof(FreeBSDX64FileStat);
         }
-#endif
         else
         {
             throw new PlatformNotSupportedException($"Current process architecture {RuntimeInformation.ProcessArchitecture} on {RuntimeInformation.OSDescription} not supported by FuseDotNet library");

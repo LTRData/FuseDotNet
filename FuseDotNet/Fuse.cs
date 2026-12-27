@@ -1,5 +1,6 @@
 #define CONSOLE_LOGGER
 
+using FuseDotNet.Extensions;
 using FuseDotNet.Logging;
 using FuseDotNet.Native;
 using System;
@@ -169,12 +170,10 @@ public static class Fuse
         {
             rc = NativeMethods.umount(dir);
         }
-#if NETCOREAPP
-        else if (RuntimeInformation.IsOSPlatform(OSPlatform.FreeBSD))
+        else if (FuseHelper.IsFreeBsd)
         {
             rc = NativeMethods.unmount(dir, 0);
         }
-#endif
         else
         {
             throw new PlatformNotSupportedException();

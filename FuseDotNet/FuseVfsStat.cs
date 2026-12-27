@@ -1,4 +1,5 @@
-﻿using System;
+﻿using FuseDotNet.Extensions;
+using System;
 using System.Runtime.InteropServices;
 
 #pragma warning disable IDE1006 // Naming Styles
@@ -19,13 +20,11 @@ public struct FuseVfsStat
             pMarshalToNative = (nint pNative, in FuseVfsStat stat) => ((LinuxX86VfsStat*)pNative)->Initialize(stat);
             NativeStructSize = sizeof(LinuxX86VfsStat);
         }
-#if NETCOREAPP
-        else if (RuntimeInformation.IsOSPlatform(OSPlatform.FreeBSD) && RuntimeInformation.ProcessArchitecture == Architecture.X64)
+        else if (FuseHelper.IsFreeBsd && RuntimeInformation.ProcessArchitecture == Architecture.X64)
         {
             pMarshalToNative = (nint pNative, in FuseVfsStat stat) => ((FreeBSDX64VfsStat*)pNative)->Initialize(stat);
             NativeStructSize = sizeof(FreeBSDX64VfsStat);
         }
-#endif
         else
         {
             throw new PlatformNotSupportedException($"Current process architecture {RuntimeInformation.ProcessArchitecture} on {RuntimeInformation.OSDescription} not supported by FuseDotNet library");
@@ -217,4 +216,3 @@ public unsafe struct LinuxX86VfsStat
         }
     }
 }
-
