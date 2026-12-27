@@ -8,7 +8,15 @@ target=${TEST_TARGET_FRAMEWORK:-net10.0}
 dotnet=${DOTNET:-dotnet}
 "$dotnet" build Tests/LiveTests/FuseDotNet.LiveTests.csproj -c Debug -f "$target" -p:TargetFrameworks="$target"
 server="$PWD/Tests/Debug/$target/FuseDotNet.LiveTests.dll"
-work=$(mktemp -d "${TMPDIR:-/var/tmp}/fusedotnet-live.XXXXXXXX")
+# Some fusermount3 profiles allow mounts under /run/user but restrict /var/tmp.
+work_root=${TMPDIR:-}
+if [ -z "$work_root" ]; then
+    work_root="/run/user/$(id -u)"
+    if [ ! -d "$work_root" ] || [ ! -w "$work_root" ] || [ ! -x "$work_root" ]; then
+        work_root=/var/tmp
+    fi
+fi
+work=$(mktemp -d "$work_root/fusedotnet-live.XXXXXXXX")
 cleanup() {
     if mountpoint -q "$work/mount"; then
         fusermount3 -u "$work/mount" || return 1

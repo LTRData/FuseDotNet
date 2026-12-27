@@ -1,9 +1,12 @@
 # Linux live FUSE tests
 
-Run as a regular user with a working `fusermount3`, a resolvable local account, access to
+Run as a regular user with a working `fusermount3`, a username the helper can resolve, access to
 `/dev/fuse` and permission to mount and unmount. Install the .NET 11 SDK, both runtimes,
-a C compiler, libfuse 3, util-linux and coreutils. Choose an executable, local filesystem
-for `TMPDIR` (defaults to `/var/tmp` in this script).
+a C compiler, libfuse 3, util-linux and coreutils.
+
+The script uses `/run/user/$(id -u)` for the disposable test directory when it is writable
+and accessible, falling back to `/var/tmp`. A nonempty `TMPDIR` overrides both. Choose a
+directory where the test client can execute and `fusermount3` can mount and unmount.
 
 ```sh
 TEST_TARGET_FRAMEWORK=net10.0 sh Tests/LiveTests/run.sh
