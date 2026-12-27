@@ -181,6 +181,8 @@ jobs:
           # Resolve Mono's native helpers through the private loader's library path.
           sed 's|\$mono_libdir/||g' /etc/mono/config > /mono/etc/mono/config
           # Only the .NET Standard facade is needed from the development package.
+          install -d -m 700 -o _apt /var/tmp/mono-facade
+          cd /var/tmp/mono-facade
           apt-get download mono-devel
           dpkg-deb --fsys-tarfile mono-devel*.deb | tar -xOf - ./usr/lib/mono/4.5/Facades/netstandard.dll \
             > /mono/lib/mono/4.5/Facades/netstandard.dll
