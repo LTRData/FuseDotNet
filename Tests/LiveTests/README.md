@@ -85,8 +85,8 @@ The Debian 11 ARM32 job on x64 always uses QEMU. The host runs
 `fusermount3` and the C client. Only the server uses the ARM32 libraries.
 
 The server checks the process architecture, pointer width and `stat` size before
-mounting. The time32 layout uses 104 bytes and time64 uses 112 bytes. Mono tests
-all of these combinations. The .NET jobs use the Debian 12 and 13 packages.
+mounting. The time32 layout uses 104 bytes and time64 uses 112 bytes. Debian 11
+runs Mono. Debian 12 and 13 run Mono, .NET 10 and .NET 11 with both time layouts.
 
 | Debian | ARM32 libfuse | `ARM32_TIME_BITS` | `REQUIRE_DIRECT_IO_MMAP` |
 | --- | --- | --- | --- |
@@ -107,9 +107,9 @@ export MONO_ARMHF_PATH="$PWD/mono-armhf" ARM32_TIME_BITS=32 REQUIRE_DIRECT_IO_MM
 sh Tests/LiveTests/run.sh
 ```
 
-To reproduce the Debian 13 .NET run, use the workflow's library export step to populate
-`ARMHF_LIBRARY_PATH` with the loader and shared libraries, including `libfuse3.so`.
-The same `QEMU_ARM` setting applies.
+For the Debian 13 .NET run with the packaged libfuse, use the workflow's library
+export step to populate `ARMHF_LIBRARY_PATH` with the loader and shared libraries,
+including `libfuse3.so`. The same `QEMU_ARM` setting applies.
 
 ```sh
 export TEST_TARGET_FRAMEWORK=net10.0 TEST_PUBLISH_DIR=Tests/Debug/arm/net10.0/LiveTests
@@ -119,9 +119,15 @@ export ARMHF_LIBRARY_PATH="$PWD/armhf" ARM32_TIME_BITS=64 REQUIRE_DIRECT_IO_MMAP
 sh Tests/LiveTests/run.sh
 ```
 
-For Debian 12 use its libraries with `ARM32_TIME_BITS=32` and `REQUIRE_DIRECT_IO_MMAP=0`.
+For the Debian 12 package use `ARM32_TIME_BITS=32` and `REQUIRE_DIRECT_IO_MMAP=0`.
 The script copies the loader into the publish directory so the .NET app host can find
 the application DLL beside it.
+
+The private builds share one library directory across Mono and both .NET versions.
+Use the corresponding Mono job's export, which includes the .NET runtime dependencies,
+and set `ARMHF_LIBRARY_PATH="$MONO_ARMHF_PATH/lib"`. Use the time width from the table
+and `REQUIRE_DIRECT_IO_MMAP=1`. After publishing both .NET versions, run
+`sh Tests/run-arm32-dotnet.sh LiveTests`.
 
 ## FreeBSD
 

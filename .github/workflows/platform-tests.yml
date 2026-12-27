@@ -137,7 +137,7 @@ jobs:
             debian: bullseye
             time_bits: 32
             require_mmap: '0'
-          # Debian 13 switched armhf to time64. Build the other ABI on each release.
+          # Debian 13 switched armhf to time64. Mono and .NET share each private build.
           - arch: armhf
             name: ARM32 Mono on ARM64
             runner: ubuntu-24.04-arm
@@ -150,6 +150,7 @@ jobs:
             debian: bookworm
             time_bits: 64
             private_libfuse: true
+            dotnet_libraries: &bookworm-armhf-libraries libstdc++6 zlib1g libgssapi-krb5-2 libicu72 libssl3
             require_mmap: '1'
           - arch: armhf
             name: ARM32 Mono on ARM64
@@ -163,6 +164,7 @@ jobs:
             debian: trixie
             time_bits: 32
             private_libfuse: true
+            dotnet_libraries: &trixie-armhf-libraries libstdc++6 zlib1g libgssapi-krb5-2 libicu76 libssl3t64
             require_mmap: '1'
           - arch: i386
             debian: bullseye
@@ -190,6 +192,7 @@ jobs:
     env:
       ARCH: ${{ matrix.arch }}
       IMAGE: debian:${{ matrix.debian }}-slim
+      DOTNET_LIBRARIES: ${{ matrix.dotnet_libraries }}
       TEST_TARGET_FRAMEWORK: netstandard2.1
     steps:
       - uses: actions/checkout@v7.0.1
@@ -226,6 +229,16 @@ jobs:
               -p:TargetFrameworks="$TEST_TARGET_FRAMEWORK" -r "$RID" --self-contained false \
               -p:UseAppHost=false -o "Tests/Debug/mono/$suite"
           done
+      - name: Publish self-contained ARM32 .NET tests
+        if: matrix.dotnet_libraries
+        run: &publish-arm32-dotnet |
+          for framework in net10.0 net11.0; do
+            for suite in CallbackTests OpenFlagsTests LiveTests; do
+              dotnet publish "Tests/$suite/FuseDotNet.$suite.csproj" -c Debug -f "$framework" \
+                -p:TargetFrameworks="$framework" -r linux-arm --self-contained \
+                -o "Tests/Debug/arm/$framework/$suite"
+            done
+          done
       - &prepare-32bit-host
         name: Prepare host FUSE and enable QEMU if needed
         run: |
@@ -257,7 +270,8 @@ jobs:
           mkdir -p "$RUNNER_TEMP/mono-$ARCH" libfuse
           docker run --rm -i --platform "$PLATFORM" -v "$GITHUB_WORKSPACE/Tests:/src/Tests:ro" -w /work \
             -v "$GITHUB_WORKSPACE/libfuse:/src/libfuse:ro" -v "$RUNNER_TEMP/mono-$ARCH:/mono" \
-            -e ARCH -e TEST_TARGET_FRAMEWORK -e REQUIRE_I386_ON_X64 -e I386_TIME_BITS -e ARM32_TIME_BITS -e QEMU_ARM \
+            -e ARCH -e TEST_TARGET_FRAMEWORK -e DOTNET_LIBRARIES -e REQUIRE_I386_ON_X64 \
+            -e I386_TIME_BITS -e ARM32_TIME_BITS -e QEMU_ARM \
             "$IMAGE" sh -eu <<'DEBIAN'
           test "$(dpkg --print-architecture)" = "$ARCH"
           getconf GNU_LIBC_VERSION
@@ -276,7 +290,7 @@ jobs:
           fi
           apt-get update
           apt-get install -y --no-install-recommends gcc libc6-dev pkg-config \
-            mono-runtime libmono-system-core4.0-cil libmono-system-numerics4.0-cil
+            mono-runtime libmono-system-core4.0-cil libmono-system-numerics4.0-cil ${DOTNET_LIBRARIES:-}
           if [ "${TEST_TIME64_ENOSYS:-0}" = 1 ]; then
             apt-get install -y --no-install-recommends strace
           fi
@@ -325,6 +339,9 @@ jobs:
           for suite in CallbackTests OpenFlagsTests; do
             TEST_PUBLISH_DIR="Tests/Debug/mono/$suite" sh "Tests/$suite/run.sh"
           done
+          if [ -n "${DOTNET_LIBRARIES:-}" ]; then
+            sh Tests/run-arm32-dotnet.sh CallbackTests OpenFlagsTests
+          fi
           DEBIAN
       - name: Run unprivileged Mono live mounts with the host client
         env:
@@ -332,6 +349,13 @@ jobs:
         run: |
           export TMPDIR="$HOME"
           TEST_PUBLISH_DIR=Tests/Debug/mono/LiveTests sh Tests/LiveTests/run.sh
+      - name: Run unprivileged ARM32 .NET live mounts with the same libfuse as Mono
+        if: matrix.dotnet_libraries
+        env:
+          REQUIRE_DIRECT_IO_MMAP: ${{ matrix.require_mmap }}
+        run: |
+          export TMPDIR="$HOME" ARMHF_LIBRARY_PATH="$MONO_ARMHF_PATH/lib"
+          sh Tests/run-arm32-dotnet.sh LiveTests
 
   arm32:
     name: ARM32 .NET (Debian ${{ matrix.debian }}, time${{ matrix.time_bits }})
@@ -343,17 +367,17 @@ jobs:
         include:
           - debian: bookworm
             time_bits: 32
-            libraries: libicu72 libssl3
+            dotnet_libraries: *bookworm-armhf-libraries
             # libfuse 3.14.0 cannot negotiate shared direct I/O mappings.
             require_mmap: '0'
           - debian: trixie
             time_bits: 64
-            libraries: libicu76 libssl3t64
+            dotnet_libraries: *trixie-armhf-libraries
             require_mmap: '1'
     env:
       IMAGE: debian:${{ matrix.debian }}-slim
       ARM32_TIME_BITS: ${{ matrix.time_bits }}
-      RUNTIME_LIBRARIES: ${{ matrix.libraries }}
+      DOTNET_LIBRARIES: ${{ matrix.dotnet_libraries }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -361,26 +385,18 @@ jobs:
       - uses: actions/setup-dotnet@v6.0.0
         with:
           dotnet-version: 11.0.x
-      - name: Publish self-contained ARM32 tests using the ARM64 SDK
-        run: |
-          for framework in net10.0 net11.0; do
-            for suite in CallbackTests OpenFlagsTests LiveTests; do
-              dotnet publish "Tests/$suite/FuseDotNet.$suite.csproj" -c Debug -f "$framework" \
-                -p:TargetFrameworks="$framework" -r linux-arm --self-contained \
-                -o "Tests/Debug/arm/$framework/$suite"
-            done
-          done
+      - name: Publish self-contained ARM32 .NET tests
+        run: *publish-arm32-dotnet
       - *prepare-32bit-host
       - name: Compile armhf shims and run callback and MirrorFs tests
         run: |
           mkdir "$RUNNER_TEMP/armhf"
           docker run --rm --platform linux/arm/v7 -v "$GITHUB_WORKSPACE/Tests:/src/Tests:ro" -w /work \
             -v "$RUNNER_TEMP/armhf:/armhf" \
-            -e ARM32_TIME_BITS -e RUNTIME_LIBRARIES "$IMAGE" sh -eu -c '
+            -e ARM32_TIME_BITS -e DOTNET_LIBRARIES "$IMAGE" sh -eu -c '
               test "$(dpkg --print-architecture)" = armhf
               apt-get update
-              apt-get install -y --no-install-recommends gcc libc6-dev pkg-config fuse3 libfuse3-dev \
-                libstdc++6 zlib1g libgssapi-krb5-2 $RUNTIME_LIBRARIES
+              apt-get install -y --no-install-recommends gcc libc6-dev pkg-config fuse3 libfuse3-dev $DOTNET_LIBRARIES
               pkg-config --modversion fuse3
               # Export the loader and libraries for the unprivileged server on the host.
               cp -L /lib/arm-linux-gnueabihf/*.so.* /armhf/
@@ -391,22 +407,14 @@ jobs:
               # Match the time ABI of the distribution libfuse package.
               export FUSE_CFLAGS="$(pkg-config --cflags fuse3) -U_TIME_BITS -D_TIME_BITS=$ARM32_TIME_BITS"
               cp -R /src/Tests .
-              for framework in net10.0 net11.0; do
-                for suite in CallbackTests OpenFlagsTests; do
-                  echo "Running $suite on $framework"
-                  TEST_PUBLISH_DIR="Tests/Debug/arm/$framework/$suite" sh "Tests/$suite/run.sh"
-                done
-              done
+              sh Tests/run-arm32-dotnet.sh CallbackTests OpenFlagsTests
             '
       - name: Run unprivileged ARM32 live mounts with the host client
         env:
           REQUIRE_DIRECT_IO_MMAP: ${{ matrix.require_mmap }}
         run: |
           export TMPDIR="$HOME" ARMHF_LIBRARY_PATH="$RUNNER_TEMP/armhf"
-          for framework in net10.0 net11.0; do
-            TEST_TARGET_FRAMEWORK="$framework" TEST_PUBLISH_DIR="Tests/Debug/arm/$framework/LiveTests" \
-              sh Tests/LiveTests/run.sh
-          done
+          sh Tests/run-arm32-dotnet.sh LiveTests
 
   freebsd:
     name: FreeBSD 15 x64 shims and live mount (.NET 10)
