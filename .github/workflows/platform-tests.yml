@@ -117,7 +117,7 @@ jobs:
           done
 
   freebsd:
-    name: FreeBSD 15 x64 shims (.NET 10)
+    name: FreeBSD 15 x64 shims and live mount (.NET 10)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -141,3 +141,6 @@ jobs:
             pkg-config --modversion fuse3
             TEST_TARGET_FRAMEWORK=net10.0 sh Tests/CallbackTests/run.sh
             TEST_TARGET_FRAMEWORK=net10.0 sh Tests/OpenFlagsTests/run.sh
+            kldload -n fusefs
+            test -c /dev/fuse
+            TEST_TARGET_FRAMEWORK=net10.0 sh Tests/LiveTests/run.sh

@@ -1,7 +1,26 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/../.."
-for tool in cc fusermount3 mountpoint timeout truncate; do
+case $(uname -s) in
+    Linux)
+        tools="fusermount3 mountpoint"
+        modes="deny allow"
+        is_mounted() { mountpoint -q "$work/mount"; }
+        unmount_test() { fusermount3 -u "$work/mount"; }
+        ;;
+    FreeBSD)
+        tools="mount mount_fusefs umount"
+        modes=freebsd
+        # Non-verbose mount reads the mount table without querying the server.
+        is_mounted() { mount -t fusefs | grep -Fq " on $work/mount (fusefs"; }
+        unmount_test() { umount "$work/mount"; }
+        ;;
+    *)
+        echo "Live tests require Linux or FreeBSD" >&2
+        exit 1
+        ;;
+esac
+for tool in cc timeout truncate $tools; do
     command -v "$tool" >/dev/null || { echo "Missing $tool" >&2; exit 1; }
 done
 target=${TEST_TARGET_FRAMEWORK:-net10.0}
@@ -18,8 +37,8 @@ if [ -z "$work_root" ]; then
 fi
 work=$(mktemp -d "$work_root/fusedotnet-live.XXXXXXXX")
 cleanup() {
-    if mountpoint -q "$work/mount"; then
-        fusermount3 -u "$work/mount" || return 1
+    if is_mounted; then
+        unmount_test || return 1
     fi
     if [ -n "${pid:-}" ]; then
         wait "$pid" || true
@@ -31,10 +50,12 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 1' INT TERM
 cc -Wall -Wextra -Werror Tests/LiveTests/client.c -o "$work/client"
-cd "$work"
+cd -P "$work"
+work=$PWD
 ulimit -c 0
 mkdir mount backing
-for mode in deny allow; do
+for mode in $modes; do
+    echo "Live mount ($target, $mode)"
     printf original > backing/file
     printf replacement > backing/replacement
     printf abcdef > backing/unlink
@@ -43,7 +64,7 @@ for mode in deny allow; do
     "$dotnet" "$server" "$work/backing" "$work/mount" "$mode" > server.log 2>&1 &
     pid=$!
     attempts=0
-    until mountpoint -q mount; do
+    until is_mounted; do
         if ! kill -0 "$pid" 2>/dev/null || [ "$attempts" -ge 100 ]; then
             cat server.log
             kill "$pid" 2>/dev/null || true
@@ -64,7 +85,8 @@ for mode in deny allow; do
     else
         timeout 20 ./client "$mode"
     fi
-    fusermount3 -u mount
+    unmount_test
     wait "$pid"
     pid=
+    echo "PASS: unmounted and server exited ($mode)"
 done

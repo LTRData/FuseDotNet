@@ -40,14 +40,15 @@ int main(int argc, char **argv)
     fd = open("mount/map", O_RDWR);
     assert(fd >= 0);
     char *map = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-    if (strcmp(argv[1], "allow") == 0) {
+    if (strcmp(argv[1], "allow") == 0 || strcmp(argv[1], "freebsd") == 0) {
         if (map == MAP_FAILED)
             perror("mmap");
         assert(map != MAP_FAILED);
         assert(map[0] == 'M');
         assert(munmap(map, 4096) == 0);
-        puts("PASS: shared direct I/O mapping enabled");
+        puts("PASS: shared direct I/O mapping readable");
     } else {
+        assert(strcmp(argv[1], "deny") == 0);
         assert(map == MAP_FAILED && errno == ENODEV);
         puts("PASS: shared direct I/O mapping rejected");
     }

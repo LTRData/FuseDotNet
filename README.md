@@ -123,9 +123,9 @@ TEST_TARGET_FRAMEWORK=net11.0 sh Tests/CallbackTests/run.sh
 TEST_TARGET_FRAMEWORK=net11.0 sh Tests/OpenFlagsTests/run.sh
 ```
 
-The [platform workflow](.github/workflows/platform-tests.yml) also runs Linux live
-mounts, tests multiple libfuse releases, checks i386 and ARM32 native layouts
-and runs both shim suites on FreeBSD x64. See [platform checks](BUILD.md#platform-checks)
+The [platform workflow](.github/workflows/platform-tests.yml) also runs live mounts
+on Linux and FreeBSD, tests multiple libfuse releases, checks i386 and ARM32 native
+layouts and runs both shim suites on FreeBSD x64. See [platform checks](BUILD.md#platform-checks)
 for the test environments and coverage.
 
 NuGet publishing is a separate, tag-triggered operation. After merging
@@ -175,7 +175,7 @@ FuseDotNet is distributed under the [MIT License](https://github.com/LTRData/Fus
 
 - [Build and test instructions](BUILD.md)
 - [Migrating to 3.0](docs/migrating-to-3.0.md)
-- [Linux live tests](Tests/LiveTests/README.md)
+- [Linux and FreeBSD live tests](Tests/LiveTests/README.md)
 - [Architecture](ARCHITECTURE.md)
 - [Contributing](CONTRIBUTING.md)
 - [AI coding agent instructions](AGENTS.md)

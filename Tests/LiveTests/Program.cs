@@ -3,7 +3,7 @@ using LTRData.Extensions.Native.Memory;
 using MirrorFs;
 using System.Runtime.Versioning;
 
-if (!OperatingSystem.IsLinux() || args.Length != 3)
+if ((!OperatingSystem.IsLinux() && !OperatingSystem.IsFreeBSD()) || args.Length != 3)
 {
     return 2;
 }
@@ -13,11 +13,18 @@ operations.Mount(["live-test", "-f", "-s", args[1]]);
 return 0;
 
 [SupportedOSPlatform("linux")]
+[SupportedOSPlatform("freebsd")]
 internal sealed class DirectIoMirror(string root, bool allowMmap) : MirrorFsOperations(root), IFuseOperations
 {
     public new void Init(ref FuseConnInfo info, ref FuseConfig config)
     {
         base.Init(ref info, ref config);
+        if (OperatingSystem.IsFreeBSD())
+        {
+            // FreeBSD supports shared mappings without Linux's opt-in capability.
+            return;
+        }
+
         var capability = FuseCapabilities.DirectIoAllowMmap;
         info.want &= ~capability;
         if (allowMmap)
