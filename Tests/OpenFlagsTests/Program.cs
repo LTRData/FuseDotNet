@@ -22,6 +22,7 @@ internal static class Program
         {
             CheckMirror(root);
             CheckRename(root);
+            CheckTruncate(root);
             CheckConcurrentAppend(root);
             CheckWriteback(root);
             CheckTimestamps(root);
@@ -205,6 +206,41 @@ internal static class Program
         }
     }
 
+    private static unsafe void CheckTruncate(string root)
+    {
+        using var operations = new MirrorFsOperations(root);
+        var path = Path.Join(root, "resize");
+        var moved = path + ".moved";
+        File.WriteAllText(path, "original");
+        var info = Open(operations, "/resize", PosixOpenFlags.ReadWrite);
+        fixed (byte* ptr = "/resize\0"u8)
+        {
+            var name = FuseHelper.SpanFromIntPtr((nint)ptr);
+            try
+            {
+                File.Move(path, moved);
+                File.WriteAllText(path, "replacement");
+                Equal(PosixResult.Success, operations.Truncate(name, 5, ref info), "truncate open file");
+                Equal("origi", File.ReadAllText(moved), "renamed file resized");
+                Equal("replacement", File.ReadAllText(path), "replacement untouched");
+                File.Delete(moved);
+                Equal(PosixResult.Success, operations.Truncate(default, 2, ref info), "truncate after unlink");
+                Equal("or", Read(operations, ref info), "open file still accessible");
+                Equal(PosixResult.Success, operations.GetAttr(name, out var stat, ref info), "attributes after unlink");
+                Equal(2L, stat.st_size, "attributes of open file");
+            }
+            finally
+            {
+                Close(operations, ref info);
+            }
+
+            Equal(PosixResult.EBADF, operations.Truncate(name, 0, ref info), "invalid handle");
+            Equal("replacement", File.ReadAllText(path), "no path fallback");
+            Equal(PosixResult.Success, operations.Truncate(name, 3), "path truncate");
+            Equal("rep", File.ReadAllText(path), "resized by path");
+        }
+    }
+
     private static void CheckConcurrentAppend(string root)
     {
         using var operations = new MirrorFsOperations(root);
@@ -263,7 +299,6 @@ internal static class Program
         var ptr = Marshal.StringToCoTaskMemUTF8("/timestamps");
         try
         {
-            var info = new FuseFileInfo();
             for (var i = 0; i < atimes.Length; i++)
             {
                 for (var j = 0; j < mtimes.Length; j++)
@@ -273,7 +308,7 @@ internal static class Program
                     var previousAtime = File.GetLastAccessTimeUtc(path);
                     var previousMtime = File.GetLastWriteTimeUtc(path);
                     var before = DateTime.UtcNow.AddMilliseconds(-1);
-                    Equal(0, (int)operations.UTime(FuseHelper.SpanFromIntPtr(ptr), atimes[i], mtimes[j], ref info), "timestamp update result");
+                    Equal(0, (int)operations.UTime(FuseHelper.SpanFromIntPtr(ptr), atimes[i], mtimes[j]), "timestamp update result");
                     var after = DateTime.UtcNow;
                     var actualAtime = File.GetLastAccessTimeUtc(path);
                     var actualMtime = File.GetLastWriteTimeUtc(path);

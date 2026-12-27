@@ -33,6 +33,25 @@ void *invoke_init(void *(*callback)(struct fuse_conn_info *, struct fuse_config 
     return callback(conn, config);
 }
 
+// Exercise the actual high-level operation table and native argument widths.
+int invoke_metadata(const struct fuse_operations *ops, int which, struct fuse_file_info *fi, int omit_path)
+{
+    struct stat attr = { 0 };
+    const struct timespec times[2] = { { .tv_sec = 10 }, { .tv_sec = 20 } };
+    const char *path = omit_path ? NULL : "/file";
+    switch (which) {
+    case 0: {
+        int result = ops->getattr(path, &attr, fi);
+        return result || attr.st_size == 123 ? result : -999;
+    }
+    case 1: return ops->chmod(path, 0644, fi);
+    case 2: return ops->chown(path, 100, 200, fi);
+    case 3: return ops->truncate(path, 0x100000002LL, fi);
+    case 4: return ops->utimens(path, times, fi);
+    default: return -999;
+    }
+}
+
 long utime_now(void) { return UTIME_NOW; }
 long utime_omit(void) { return UTIME_OMIT; }
 size_t timespec_size(void) { return sizeof(struct timespec); }

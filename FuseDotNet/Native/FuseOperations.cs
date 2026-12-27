@@ -24,7 +24,7 @@ internal sealed class FuseOperations
 
     public delegate int fuse_f_fill_dir(nint buf, [MarshalAs(NativeMethods.UnmanagedStringType)] string name, nint stat, long off, FuseFillDirFlags flags);
 
-    public delegate int fuse_f_getattr(nint path, nint stat, ref FuseFileInfo fileInfo);
+    public delegate int fuse_f_getattr(nint path, nint stat, nint fileInfo);
 	public delegate int fuse_f_readlink(nint path, nint target, nint size);
 	public delegate int fuse_f_mknod(nint path, PosixFileMode mode, int dev);
 	public delegate int fuse_f_mkdir(nint path, PosixFileMode mode);
@@ -33,9 +33,9 @@ internal sealed class FuseOperations
 	public delegate int fuse_f_symlink(nint path, nint target);
 	public delegate int fuse_f_rename(nint path, nint target, FuseRenameFlags flags);
 	public delegate int fuse_f_link(nint path, nint target);
-	public delegate int fuse_f_chmod(nint path, PosixFileMode mode);
-	public delegate int fuse_f_chown(nint path, int uid, int gid);
-	public delegate int fuse_f_truncate(nint path, long size);
+    public delegate int fuse_f_chmod(nint path, PosixFileMode mode, nint fileInfo);
+    public delegate int fuse_f_chown(nint path, int uid, int gid, nint fileInfo);
+    public delegate int fuse_f_truncate(nint path, long size, nint fileInfo);
 	public delegate int fuse_f_open(nint path, ref FuseFileInfo fileInfo);
 	public delegate int fuse_f_read(nint path, nint buffer, nint size, long position, ref FuseFileInfo fileInfo);
 	public delegate int fuse_f_write(nint path, nint buffer, nint size, long position, ref FuseFileInfo fileInfo);
@@ -56,7 +56,7 @@ internal sealed class FuseOperations
 	public delegate int fuse_f_access(nint path, PosixAccessMode mask);
 	public delegate int fuse_f_create(nint path, int mode, ref FuseFileInfo fileInfo);
 	public delegate int fuse_f_lock(nint path, ref FuseFileInfo fileInfo, int cmd, nint flock);
-	public delegate int fuse_f_utimens(nint path, nint timespec, ref FuseFileInfo fileInfo);
+    public delegate int fuse_f_utimens(nint path, nint timespec, nint fileInfo);
 	public delegate int fuse_f_bmap(nint path, nint blocksize, out ulong idx);
 	public delegate int fuse_f_ioctl(nint path, int cmd, nint arg, ref FuseFileInfo fileInfo, FuseIoctlFlags flags, nint data);
 	public delegate int fuse_f_poll(nint path, ref FuseFileInfo fileInfo, nint fuse_pollhandle, ref uint reventsp);

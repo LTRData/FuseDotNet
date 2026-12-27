@@ -46,7 +46,64 @@ internal static class Program
 
         CheckInit(new TestOperations());
         CheckUTime();
+        CheckFileInfoDispatch();
         Console.WriteLine($"PASS: {assertions} callback and native-layout assertions");
+    }
+
+    private static unsafe void CheckFileInfoDispatch()
+    {
+        using var operations = new TestOperations();
+        var proxy = new FuseOperationProxy(operations, new NullLogger());
+        var table = new FuseOperations
+        {
+            getattr = proxy.getattr,
+            chmod = proxy.chmod,
+            chown = proxy.chown,
+            truncate = proxy.truncate,
+            utimens = proxy.utimens
+        };
+        var info = new FuseFileInfo { Context = operations };
+        try
+        {
+            string[] names = ["GetAttr", "ChMod", "ChOwn", "Truncate", "UTime"];
+            var calls = 0;
+            for (var index = 0; index < names.Length; index++)
+            {
+                foreach (var pointer in new nint[] { 0, (nint)(&info) })
+                {
+                    foreach (var fail in new[] { false, true })
+                    {
+                        operations.ThrowOnMetadata = fail;
+                        var expected = fail ? -(int)PosixResult.EACCES : 0;
+                        var omitPath = pointer != 0 && !fail;
+                        Equal(expected, Native.InvokeMetadata(table, index, pointer, omitPath ? 1 : 0), names[index]);
+                        Equal(++calls, operations.MetadataCalls, "one callback even on failure");
+                        Equal(names[index], operations.LastOperation, "correct operation");
+                        Equal(pointer != 0, operations.SawFileInfo, "correct overload");
+                        Equal(omitPath ? "" : "/file", operations.LastPath, "optional path");
+                        Equal(pointer == 0 ? 0UL : (ulong)calls, info.lock_owner, "native write-back");
+                        info.lock_owner = 0;
+                    }
+                }
+            }
+
+            operations.ThrowOnMetadata = false;
+            for (var i = 0; i < 100; i++)
+            {
+                _ = proxy.truncate(0, 0x100000002, (nint)(&info));
+            }
+
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            for (var i = 0; i < 1000; i++)
+            {
+                _ = proxy.truncate(0, 0x100000002, (nint)(&info));
+            }
+            Equal(0L, GC.GetAllocatedBytesForCurrentThread() - before, "allocation-free handle dispatch");
+        }
+        finally
+        {
+            info.Context = null;
+        }
     }
 
     private static void CheckUTime()
@@ -137,6 +194,8 @@ internal static class Program
     {
         [DllImport("callback_tests", CallingConvention = CallingConvention.Cdecl)]
         internal static extern nuint config_size();
+        [DllImport("callback_tests", EntryPoint = "invoke_metadata", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int InvokeMetadata([In] FuseOperations table, int which, nint info, int omitPath);
         [DllImport("callback_tests", CallingConvention = CallingConvention.Cdecl)]
         internal static extern nuint config_prefix_size();
         [DllImport("callback_tests", CallingConvention = CallingConvention.Cdecl)]
@@ -200,6 +259,32 @@ internal static class Program
             config.attr_timeout = 0.5;
         }
 
+        public int MetadataCalls;
+        public bool ThrowOnMetadata;
+        public bool SawFileInfo;
+        public string LastOperation = "";
+        public string LastPath = "";
+
+        private PosixResult Record(string operation, ReadOnlyNativeMemory<byte> path, bool supplied = false)
+        {
+            MetadataCalls++;
+            LastOperation = operation;
+            LastPath = FuseHelper.GetString(path);
+            SawFileInfo = supplied;
+            return ThrowOnMetadata ? throw new PosixException(PosixResult.EACCES) : PosixResult.Success;
+        }
+
+        private PosixResult Record(string operation, ReadOnlyNativeMemory<byte> path, ref FuseFileInfo info)
+        {
+            if (info.Context != this)
+            {
+                return PosixResult.EBADF;
+            }
+
+            info.lock_owner = (ulong)MetadataCalls + 1;
+            return Record(operation, path, supplied: true);
+        }
+
         public int UTimeCalls;
         public string LastUTimePath = "";
         public TimeSpec LastAtime;
@@ -208,7 +293,18 @@ internal static class Program
 
         public void Dispose() { }
         public PosixResult OpenDir(ReadOnlyNativeMemory<byte> path, ref FuseFileInfo info) => PosixResult.ENOSYS;
-        public PosixResult GetAttr(ReadOnlyNativeMemory<byte> path, out FuseFileStat stat, ref FuseFileInfo info) { stat = default; return PosixResult.ENOSYS; }
+        public PosixResult GetAttr(ReadOnlyNativeMemory<byte> path, out FuseFileStat stat)
+        {
+            stat = new() { st_size = 123 };
+            return Record(nameof(GetAttr), path);
+        }
+
+        public PosixResult GetAttr(ReadOnlyNativeMemory<byte> path, out FuseFileStat stat, ref FuseFileInfo info)
+        {
+            stat = new() { st_size = 123 };
+            return Record(nameof(GetAttr), path, ref info);
+        }
+
         public PosixResult Read(ReadOnlyNativeMemory<byte> path, NativeMemory<byte> buffer, long position, out int length, ref FuseFileInfo info) { length = 0; return PosixResult.ENOSYS; }
         public PosixResult ReadDir(ReadOnlyNativeMemory<byte> path, out IEnumerable<FuseDirEntry> entries, ref FuseFileInfo info, long offset, FuseReadDirFlags flags) { entries = []; return PosixResult.ENOSYS; }
         public PosixResult Open(ReadOnlyNativeMemory<byte> path, ref FuseFileInfo info) => PosixResult.ENOSYS;
@@ -226,9 +322,22 @@ internal static class Program
         public PosixResult Write(ReadOnlyNativeMemory<byte> path, ReadOnlyNativeMemory<byte> buffer, long position, out int length, ref FuseFileInfo info) { length = 0; return PosixResult.ENOSYS; }
         public PosixResult SymLink(ReadOnlyNativeMemory<byte> from, ReadOnlyNativeMemory<byte> to) => PosixResult.ENOSYS;
         public PosixResult Flush(ReadOnlyNativeMemory<byte> path, ref FuseFileInfo info) => PosixResult.ENOSYS;
-        public PosixResult Truncate(ReadOnlyNativeMemory<byte> path, long size) => PosixResult.ENOSYS;
+        public PosixResult Truncate(ReadOnlyNativeMemory<byte> path, long size)
+            => size == 0x100000002 ? Record(nameof(Truncate), path) : PosixResult.EINVAL;
+
+        public PosixResult Truncate(ReadOnlyNativeMemory<byte> path, long size, ref FuseFileInfo info)
+            => size == 0x100000002 ? Record(nameof(Truncate), path, ref info) : PosixResult.EINVAL;
+
+        public PosixResult UTime(ReadOnlyNativeMemory<byte> path, TimeSpec atime, TimeSpec mtime)
+            => Record(nameof(UTime), path);
+
         public PosixResult UTime(ReadOnlyNativeMemory<byte> path, TimeSpec atime, TimeSpec mtime, ref FuseFileInfo info)
         {
+            if (info.Context is not null)
+            {
+                return Record(nameof(UTime), path, ref info);
+            }
+
             UTimeCalls++;
             LastUTimePath = FuseHelper.GetString(path);
             LastAtime = atime;
@@ -237,8 +346,18 @@ internal static class Program
         }
         public PosixResult Create(ReadOnlyNativeMemory<byte> path, int mode, ref FuseFileInfo info) => PosixResult.ENOSYS;
         public PosixResult IoCtl(ReadOnlyNativeMemory<byte> path, int cmd, nint arg, ref FuseFileInfo info, FuseIoctlFlags flags, nint data) => PosixResult.ENOSYS;
-        public PosixResult ChMod(NativeMemory<byte> path, PosixFileMode mode) => PosixResult.ENOSYS;
-        public PosixResult ChOwn(NativeMemory<byte> path, int uid, int gid) => PosixResult.ENOSYS;
+        public PosixResult ChMod(NativeMemory<byte> path, PosixFileMode mode)
+            => (int)mode == 420 ? Record(nameof(ChMod), path) : PosixResult.EINVAL;
+
+        public PosixResult ChMod(NativeMemory<byte> path, PosixFileMode mode, ref FuseFileInfo info)
+            => (int)mode == 420 ? Record(nameof(ChMod), path, ref info) : PosixResult.EINVAL;
+
+        public PosixResult ChOwn(NativeMemory<byte> path, int uid, int gid)
+            => uid == 100 && gid == 200 ? Record(nameof(ChOwn), path) : PosixResult.EINVAL;
+
+        public PosixResult ChOwn(NativeMemory<byte> path, int uid, int gid, ref FuseFileInfo info)
+            => uid == 100 && gid == 200 ? Record(nameof(ChOwn), path, ref info) : PosixResult.EINVAL;
+
         public PosixResult FAllocate(NativeMemory<byte> path, FuseAllocateMode mode, long offset, long length, ref FuseFileInfo info) => PosixResult.ENOSYS;
     }
 }

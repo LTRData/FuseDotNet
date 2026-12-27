@@ -2,6 +2,7 @@
 using System;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
 
 #pragma warning disable 649,169
 
@@ -56,6 +57,10 @@ public enum FuseFileInfoOptions : uint
 
 /// <summary>File information borrowed from libfuse for the duration of a callback.</summary>
 /// <remarks>Only the prefix through poll_events is exposed. Never retain a reference after return.</remarks>
+#if NET5_0_OR_GREATER
+[SupportedOSPlatform("linux")]
+[SupportedOSPlatform("freebsd")]
+#endif
 [StructLayout(LayoutKind.Sequential, Pack = 4)]
 public struct FuseFileInfo
 {
@@ -103,12 +108,6 @@ public struct FuseFileInfo
 
         private static Version GetVersion()
         {
-#if NET5_0_OR_GREATER
-            if (!OperatingSystem.IsLinux() && !OperatingSystem.IsFreeBSD())
-            {
-                throw new PlatformNotSupportedException();
-            }
-#endif
             var text = Marshal.PtrToStringAnsi(NativeMethods.FusePackageVersion());
             if (!System.Version.TryParse(text?.Split('-', '+')[0], out var version) || version.Major != 3 || (version.Minor == 14 && version.Build < 0))
             {
