@@ -90,8 +90,15 @@ detects the time layout of the loaded libfuse once and marshals both `stat`
 and `utimens` accordingly. On i386 the time32 layout is 96 bytes and the
 time64 layout is 108 bytes. On ARM32 these sizes are 104 and 112 bytes.
 File sizes and block counts retain all 64 bits with either layout.
-On the older 32-bit time ABI, an out-of-range file timestamp returns
-`EOVERFLOW` through the callback.
+On the older 32-bit time ABI, returning an out-of-range file timestamp from
+`GetAttr` reports `EOVERFLOW`.
+
+Use a time64 libfuse when clients need to set dates beyond January 2038.
+On time32 builds, [libfuse can narrow the kernel's seconds to 32 bits](https://github.com/libfuse/libfuse/blob/fuse-3.10.3/lib/fuse_lowlevel.c#L77-L87)
+before calling `UTime`. For example, a request for January 1, 2100 can arrive
+as November 25, 1963 and succeed. The callback cannot distinguish that value
+from an intentional request for the earlier date. This limitation also applies
+when the backing filesystem supports 64-bit time.
 
 For code working directly with native buffers, `TimeSpec` is now 16 bytes.
 The older i386 and ARM32 layouts use eight-byte timestamps. The timestamp

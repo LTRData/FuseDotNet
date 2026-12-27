@@ -12,7 +12,11 @@ exercise allocation within an existing file and beyond EOF.
 The 64-bit client creates files dated one second beyond the time32 limit and in
 2100. A fresh open and lookup must report `EOVERFLOW` on time32. On time64 the
 client opens the files, verifies exact modification times and contents, then writes,
-reads and truncates beyond 4 GiB. The [open flags suite](../OpenFlagsTests/README.md)
+reads and truncates beyond 4 GiB. It also calls `utimensat` and `futimens` through
+the mount and checks access and modification times down to nanoseconds directly
+on the backing file. The client avoids these updates on time32 mounts because
+[libfuse can wrap the requested seconds](../../docs/migrating-to-3.0.md#timestamps-and-arm32-file-sizes).
+The [open flags suite](../OpenFlagsTests/README.md)
 checks handle-based metadata separately because a mounted client can trigger
 path-based queries even for an open file.
 

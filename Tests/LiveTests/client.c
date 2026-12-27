@@ -49,6 +49,14 @@ static void check_allocation(void)
 }
 #endif
 
+static void check_backing_times(int backing, const struct timespec times[2])
+{
+    struct stat attr;
+    assert(fstat(backing, &attr) == 0);
+    assert(attr.st_atim.tv_sec == times[0].tv_sec && attr.st_atim.tv_nsec == times[0].tv_nsec);
+    assert(attr.st_mtim.tv_sec == times[1].tv_sec && attr.st_mtim.tv_nsec == times[1].tv_nsec);
+}
+
 static void check_future_open(const char *source, const char *path, int64_t seconds, int time32)
 {
     // Use a fresh name for each lookup to keep cached attributes out of the test.
@@ -73,6 +81,16 @@ static void check_future_open(const char *source, const char *path, int64_t seco
         assert(pwrite(fd, "Z", 1, offset) == 1);
         assert(pread(fd, bytes, sizeof(bytes), offset) == 1 && bytes[0] == 'Z');
         assert(ftruncate(fd, offset) == 0 && length(source) == offset);
+
+        // Check the backing file directly so cached mount attributes cannot
+        // hide a truncated timestamp or an update that never reached MirrorFs.
+        const struct timespec by_path[] = { { seconds, 123456789 }, { seconds + 1, 987654321 } };
+        assert(utimensat(AT_FDCWD, path, by_path, 0) == 0);
+        check_backing_times(backing, by_path);
+        const struct timespec by_fd[] = { by_path[1], by_path[0] };
+        assert(futimens(fd, by_fd) == 0);
+        check_backing_times(backing, by_fd);
+        puts("PASS: time64 utimensat and futimens preserve seconds and nanoseconds");
         assert(close(fd) == 0);
         puts("PASS: time64 open, precise mtime and I/O beyond 4 GiB");
     } else {
