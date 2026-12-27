@@ -34,7 +34,7 @@ The [platform workflow](.github/workflows/platform-tests.yml) adds the following
 - Linux x64 runs both shim suites against pinned libfuse releases from 3.10.5 through 3.18.2. The matrix covers the bitfield change between 3.14.0 and 3.14.1 and the file handle alignment change in 3.17.
 - Each release also supplies the headers for [compile-time layout checks](Tests/CallbackTests/layout32.c) using Linux i386 and ARM32 cross-compilers.
 - Debian 12 and 13 armhf containers run both [ARM32 suites](#arm32-runtime-checks) on .NET 10 and 11. The jobs also run [ARM32 live mounts](Tests/LiveTests/README.md#arm32-on-a-64-bit-linux-host) with the host's mount helper and C client.
-- Debian 12 and 13 i386 containers run the [Mono library checks](#mono-library-checks) on x64 hosts. Their libfuse packages exercise both the compact and padded file information layouts.
+- Debian 12 and 13 i386 containers run the [Mono library checks](#mono-library-checks) and supply the runtime for [i386 live mounts](Tests/LiveTests/README.md#i386-mono-on-an-x64-linux-host) on x64 hosts. Their libfuse packages exercise both the compact and padded file information layouts.
 - A FreeBSD 15 amd64 VM runs both shim suites and the [FreeBSD live mount test](Tests/LiveTests/README.md#freebsd) on .NET 10. Install `dotnet`, `fusefs-libs3` and `pkgconf` from the latest package branch. Only the live test needs the `fusefs` kernel module and mount permissions.
 
 For live tests, use a disposable backing directory and mount point with appropriate FUSE permissions; MirrorFs can modify backing data. Unmount before releasing resources. Test concurrency where relevant and record host OS, architecture, native libfuse version and runtime. A native shim pass is not live filesystem qualification.
@@ -81,7 +81,7 @@ TEST_TARGET_FRAMEWORK=net48 sh Tests/CallbackTests/run.sh
 TEST_TARGET_FRAMEWORK=net48 sh Tests/OpenFlagsTests/run.sh
 ```
 
-CI sets `REQUIRE_I386_ON_X64=1` to verify that the callback tests run as an x86 process with four-byte pointers on an x64 OS. The native `stat` and `statvfs` layouts must match the process. Mono runs the library tests only. MirrorFs uses native append handles that Mono's `FileStream` cannot open, so the MirrorFs checks and live mounts run on modern .NET.
+CI sets `REQUIRE_I386_ON_X64=1` to verify that the callback tests and live server run as x86 processes with four-byte pointers on an x64 OS. The native `stat` and `statvfs` layouts must match the process. The [Mono live server](Tests/LiveTests/README.md#i386-mono-on-an-x64-linux-host) targets `netstandard2.1` and supplies handle attributes for its test files. The full MirrorFs open flags tests, including native append, run on .NET 10 and 11.
 
 ## Packages
 

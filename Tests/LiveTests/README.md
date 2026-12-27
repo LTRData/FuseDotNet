@@ -29,6 +29,38 @@ capability is unavailable. The [platform workflow](../../.github/workflows/platf
 requires both cases on Ubuntu 26.04 x64 and ARM64. Local runs remain opt-in and require no
 changes to the default MirrorFs configuration.
 
+### i386 Mono on an x64 Linux host
+
+The [i386 jobs](../../.github/workflows/platform-tests.yml) publish the live server for
+`netstandard2.1`. Each Debian container exports its Mono runtime, the `netstandard.dll`
+facade from `mono-devel`, the i386 loader and libfuse. The regular runner account starts
+the 32-bit server on the host. The host provides `fusermount3` and the same x64 C client
+used for native tests. Set `REQUIRE_I386_ON_X64=1` to check the OS, process architecture,
+four-byte pointers and 96-byte `stat` before mounting.
+
+To reproduce the Debian 13 run, use the workflow's export step to populate
+`MONO_I386_PATH`. If a matching Mono, facade and libfuse are already installed,
+leave `MONO_I386_PATH` unset to use `mono` from `PATH`.
+
+```sh
+export TEST_TARGET_FRAMEWORK=netstandard2.1 TEST_PUBLISH_DIR=Tests/Debug/live-mono
+dotnet publish Tests/LiveTests/FuseDotNet.LiveTests.csproj -c Debug -f "$TEST_TARGET_FRAMEWORK" \
+    -p:TargetFrameworks="$TEST_TARGET_FRAMEWORK" -o "$TEST_PUBLISH_DIR"
+export MONO_I386_PATH="$PWD/mono-i386" REQUIRE_I386_ON_X64=1 REQUIRE_DIRECT_IO_MMAP=1
+sh Tests/LiveTests/run.sh
+```
+
+Debian 12 uses libfuse 3.14.0. Set `REQUIRE_DIRECT_IO_MMAP=0` there to allow the
+positive mapping check to skip when the capability is absent. Both jobs require
+handle-based truncation, reading after unlink and mapping rejection.
+
+The client uses `O_RDWR`. The Mono test subclass rejects `O_APPEND` because Mono cannot
+wrap MirrorFs's native append descriptor in a `FileStream`. When libfuse requests
+attributes after truncation, the subclass reads the size from the open stream and
+supplies the known mode of the writable regular files in this fixture. A pathname
+lookup could return the replacement file. These checks cover neither native append
+nor general handle-based metadata on Mono.
+
 ### ARM32 on a 64-bit Linux host
 
 The [ARM32 jobs](../../.github/workflows/platform-tests.yml) publish the server for

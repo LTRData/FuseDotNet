@@ -125,8 +125,9 @@ TEST_TARGET_FRAMEWORK=net11.0 sh Tests/OpenFlagsTests/run.sh
 
 The [platform workflow](.github/workflows/platform-tests.yml) also runs live mounts
 on Linux and FreeBSD, tests multiple libfuse releases, checks i386 and ARM32 native
-layouts and runs both shim suites on FreeBSD x64. Linux i386 runs the library
-checks under [32-bit Mono](BUILD.md#mono-library-checks) on an x64 host. [ARM32 .NET tests](BUILD.md#arm32-runtime-checks)
+layouts and runs both shim suites on FreeBSD x64. Linux i386 runs the [library checks](BUILD.md#mono-library-checks)
+and [live mounts](Tests/LiveTests/README.md#i386-mono-on-an-x64-linux-host) under Mono on an x64 host.
+[ARM32 .NET tests](BUILD.md#arm32-runtime-checks)
 cover both timestamp layouts and [live mounts](Tests/LiveTests/README.md#arm32-on-a-64-bit-linux-host)
 using Debian 12 and 13 libraries. See [platform checks](BUILD.md#platform-checks)
 for the test environments and coverage.
