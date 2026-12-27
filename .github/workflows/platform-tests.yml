@@ -117,8 +117,8 @@ jobs:
           done
 
   mono:
-    name: ${{ matrix.arch == 'armhf' && 'ARM32 Mono on ARM64' || 'i386 Mono on x64' }} (Debian ${{ matrix.debian }}, time${{ matrix.time_bits }})
-    runs-on: ${{ matrix.arch == 'armhf' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    name: ${{ matrix.name || 'i386 Mono on x64' }} (Debian ${{ matrix.debian }}, time${{ matrix.time_bits }})
+    runs-on: ${{ matrix.runner || 'ubuntu-24.04' }}
     timeout-minutes: 25
     strategy:
       fail-fast: false
@@ -126,6 +126,14 @@ jobs:
         include:
           # libfuse 3.10.3 and 3.14.0 cannot negotiate shared direct I/O mappings.
           - arch: armhf
+            name: ARM32 Mono on ARM64
+            runner: ubuntu-24.04-arm
+            debian: bullseye
+            time_bits: 32
+            require_mmap: '0'
+          - arch: armhf
+            name: ARM32 Mono via QEMU on x64
+            runner: ubuntu-24.04
             debian: bullseye
             time_bits: 32
             require_mmap: '0'
@@ -200,13 +208,18 @@ jobs:
           test -c /dev/fuse && test -r /dev/fuse && test -w /dev/fuse
           if [ -z "${ARM32_TIME_BITS:-}" ]; then exit 0; fi
           docker pull --platform linux/arm/v7 "$IMAGE"
-          if docker run --rm --platform linux/arm/v7 "$IMAGE" /bin/true; then
+          # x64 always needs QEMU and DllMap, even if Docker already emulates ARM.
+          if [ "$RUNNER_ARCH" = ARM64 ] && docker run --rm --platform linux/arm/v7 "$IMAGE" /bin/true; then
             echo "Runner already supports ARMv7 execution"
           else
             echo "Enabling QEMU for ARMv7 execution"
             sudo apt-get install -y qemu-user-static
+            rule=/usr/lib/binfmt.d/qemu-arm.conf
             # Ubuntu ships the ARM rule disabled on ARM64 hosts.
-            sudo /usr/lib/systemd/systemd-binfmt /usr/share/doc/qemu-user-static/qemu-arm.conf
+            if [ ! -f "$rule" ]; then
+              rule=/usr/share/doc/qemu-user-static/qemu-arm.conf
+            fi
+            sudo /usr/lib/systemd/systemd-binfmt "$rule"
             docker run --rm --platform linux/arm/v7 "$IMAGE" /bin/true
             echo "QEMU_ARM=/usr/bin/qemu-arm-static" >> "$GITHUB_ENV"
           fi

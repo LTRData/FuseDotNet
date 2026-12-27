@@ -49,7 +49,9 @@ For live tests, use a disposable backing directory and mount point with appropri
 
 ## ARM32 runtime checks
 
-The ARM64 runner checks whether an ARMv7 container can execute and enables QEMU only if needed. The test scripts compile the native shims inside the container with the time ABI of its libfuse package. Debian 11 and 12 use 32-bit time and [Debian 13 uses 64-bit time](https://www.debian.org/releases/trixie/release-notes/whats-new.en.html). All use 64-bit file offsets.
+The ARM64 runner checks whether an ARMv7 container can execute and enables QEMU only if needed. A second Debian 11 job always runs ARM32 Mono under QEMU on x64 so every platform workflow tests DllMap injection and the emulated live server.
+
+The test scripts compile the native shims inside the container with the time ABI of its libfuse package. Debian 11 and 12 use 32-bit time and [Debian 13 uses 64-bit time](https://www.debian.org/releases/trixie/release-notes/whats-new.en.html). All use 64-bit file offsets.
 
 Debian 11's glibc 2.31 lacks the symbols required by the .NET 10 and 11 ARM32 runtimes. Follow the [Mono instructions](#mono-library-checks) with `linux-arm`, `ARM32_TIME_BITS=32` and `REQUIRE_LEGACY_GLIBC=1` for Debian 11. Debian 12 and 13 use self-contained `linux-arm` executables.
 
@@ -96,7 +98,7 @@ done
 
 The i386 jobs set `REQUIRE_I386_ON_X64=1` to verify that the callback tests and [live server](Tests/LiveTests/README.md#i386-mono-on-an-x64-linux-host) run as x86 processes with four-byte pointers on an x64 OS. The native `stat` and `statvfs` layouts must match the process. All three Mono suites exercise the library's `netstandard2.1` build. Release builds still compile and package `net48`.
 
-Both Debian 11 jobs use the [Debian archive](https://www.debian.org/distrib/archive) and set `REQUIRE_LEGACY_GLIBC=1` to exercise the direct syscall on glibc 2.31. A second Mono process [tests the fallback when the syscall returns ENOSYS](Tests/OpenFlagsTests/README.md). CI uses `strace` on i386 and native ARM32 (`TEST_TIME64_ENOSYS=1`) and Mono DllMap under ARM32 QEMU user-mode emulation (`TEST_TIME64_ENOSYS=dllmap`). Debian 12 and 13 provide time64 setters even with a time32 libfuse.
+All three Debian 11 jobs use the [Debian archive](https://www.debian.org/distrib/archive) and set `REQUIRE_LEGACY_GLIBC=1` to exercise the direct syscall on glibc 2.31. A second Mono process [tests the fallback when the syscall returns ENOSYS](Tests/OpenFlagsTests/README.md). CI uses `strace` on i386 and native ARM32 (`TEST_TIME64_ENOSYS=1`) and Mono DllMap under ARM32 QEMU user-mode emulation (`TEST_TIME64_ENOSYS=dllmap`). Debian 12 and 13 provide time64 setters even with a time32 libfuse.
 
 For i386, set `I386_TIME_BITS=32` or `64` to check the expected libfuse ABI in tests. FuseDotNet detects the loaded library's layout independently. The [platform workflow](.github/workflows/platform-tests.yml) builds its private i386 libfuse with `-D_FILE_OFFSET_BITS=64 -D_TIME_BITS=64`. To test that build locally, use the same defines when compiling the shims, point `FUSE_CFLAGS` at its source and generated headers and set `LD_LIBRARY_PATH` to its library directory. Both shim scripts already define `_FILE_OFFSET_BITS=64`.
 

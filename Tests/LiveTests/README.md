@@ -80,7 +80,8 @@ The [ARM32 jobs](../../.github/workflows/platform-tests.yml) publish the server 
 `linux-arm` using `netstandard2.1` for Mono on Debian 11 and .NET 10 and 11 on
 Debian 12 and 13. Each Debian container supplies its own ARM32 loader,
 libfuse and runtime dependencies. The regular runner account starts the server outside
-Docker, using native ARMv7 execution when available and QEMU otherwise. The host runs
+Docker. ARM64 runners use native ARMv7 execution when available and QEMU otherwise.
+The Debian 11 ARM32 job on x64 always uses QEMU. The host runs
 `fusermount3` and the C client. Only the server uses the ARM32 libraries.
 
 Debian 11 and 12 use 32-bit time and a 104-byte `stat`. Their libfuse packages support
