@@ -41,7 +41,7 @@ The [platform workflow](.github/workflows/platform-tests.yml) adds the following
 - Ubuntu 26.04 x64 and ARM64 run both shim suites and the [Linux live tests](Tests/LiveTests/README.md) on .NET 10 and 11. Live tests check open files after replacement and unlink, direct I/O and shared mappings. CI sets `REQUIRE_DIRECT_IO_MMAP=1` so both mapping modes must run.
 - Linux x64 runs both shim suites against pinned libfuse releases from 3.10.5 through 3.18.2. The matrix covers the bitfield change between 3.14.0 and 3.14.1 and the file handle alignment change in 3.17.
 - Each release also supplies the headers for [compile-time layout checks](Tests/CallbackTests/layout32.c) using Linux i386 and ARM32 cross-compilers.
-- Debian armhf containers run both [ARM32 suites](#arm32-runtime-checks) under Mono on Debian 11 and .NET 10 and 11 on Debian 12 and 13. The jobs also run [ARM32 live mounts](Tests/LiveTests/README.md#arm32-on-a-64-bit-linux-host) with the host's mount helper and C client.
+- Debian armhf containers run both [ARM32 suites](#arm32-runtime-checks) under Mono on Debian 11, 12 and 13. Debian 12 and 13 also run .NET 10 and 11. All jobs run [ARM32 live mounts](Tests/LiveTests/README.md#arm32-on-a-64-bit-linux-host) with the host's mount helper and C client.
 - Debian 11, 12 and 13 i386 containers run the [Mono library checks](#mono-library-checks) and supply the runtime for [i386 live mounts](Tests/LiveTests/README.md#i386-mono-on-an-x64-linux-host) on x64 hosts. All three use their packaged time32 libfuse. Debian 12 and 13 also run with a private time64 build of libfuse 3.17.2. The packages exercise both the compact and padded file information layouts.
 - A FreeBSD 15 amd64 VM runs both shim suites and the [FreeBSD live mount test](Tests/LiveTests/README.md#freebsd) on .NET 10. Install `dotnet`, `fusefs-libs3` and `pkgconf` from the latest package branch. Only the live test needs the `fusefs` kernel module and mount permissions.
 
@@ -51,9 +51,9 @@ For live tests, use a disposable backing directory and mount point with appropri
 
 The ARM64 runner checks whether an ARMv7 container can execute and enables QEMU only if needed. A second Debian 11 job always runs ARM32 Mono under QEMU on x64 so every platform workflow tests DllMap injection and the emulated live server.
 
-The test scripts compile the native shims inside the container with the time ABI of its libfuse package. Debian 11 and 12 use 32-bit time and [Debian 13 uses 64-bit time](https://www.debian.org/releases/trixie/release-notes/whats-new.en.html). All use 64-bit file offsets.
+The native shims use the time ABI of the selected libfuse and 64-bit file offsets. The armhf packages use time32 on Debian 11 and 12 and [time64 on Debian 13](https://www.debian.org/releases/trixie/release-notes/whats-new.en.html). Mono also tests the other ABI with private builds of libfuse 3.17.2, using time64 on Debian 12 and time32 on Debian 13.
 
-Debian 11's glibc 2.31 lacks the symbols required by the .NET 10 and 11 ARM32 runtimes. Follow the [Mono instructions](#mono-library-checks) with `linux-arm`, `ARM32_TIME_BITS=32` and `REQUIRE_LEGACY_GLIBC=1` for Debian 11. Debian 12 and 13 use self-contained `linux-arm` executables.
+For [Mono](#mono-library-checks), use `linux-arm` and set `ARM32_TIME_BITS` to match the selected libfuse. On Debian 11 also set `REQUIRE_LEGACY_GLIBC=1`. Its glibc 2.31 lacks the symbols required by the .NET 10 and 11 ARM32 runtimes. The .NET jobs on Debian 12 and 13 use self-contained `linux-arm` executables and the packaged libfuse.
 
 To reproduce a run, publish with the SDK on the build host. For example, for .NET 10 use
 
@@ -64,7 +64,7 @@ for suite in CallbackTests OpenFlagsTests; do
 done
 ```
 
-Copy `Tests` including the published directories to the ARM32 environment. Install the native development and runtime dependencies listed in the [workflow](.github/workflows/platform-tests.yml). Set `ARM32_TIME_BITS` to `32` on Debian 12 or `64` on Debian 13. The callback suite checks the process architecture, pointer width and native time layout before invoking callbacks.
+Copy `Tests` including the published directories to the ARM32 environment. Install the native development and runtime dependencies listed in the [workflow](.github/workflows/platform-tests.yml). For the packaged libfuse, set `ARM32_TIME_BITS` to `32` on Debian 12 or `64` on Debian 13. The callback suite checks the process architecture, pointer width and native time layout before invoking callbacks.
 
 ```sh
 export ARM32_TIME_BITS=32
@@ -74,7 +74,7 @@ for suite in CallbackTests OpenFlagsTests; do
 done
 ```
 
-`ARM32_TIME_BITS` is a test assertion. The library independently determines the layout from the inode offset used by the loaded libfuse. The shim checks above need no mount privileges. For the live phase the host needs access to `/dev/fuse` and a working `fusermount3`. Debian 13 requires both direct I/O mapping modes. Debian 12 allows the positive mapping check to skip with libfuse 3.14.0.
+`ARM32_TIME_BITS` is a test assertion. The library independently determines the layout from the inode offset used by the loaded libfuse. The shim checks above need no mount privileges. For the live phase the host needs access to `/dev/fuse` and a working `fusermount3`. All libfuse 3.17.2 jobs require both direct I/O mapping modes. The Debian 11 and 12 packages allow the positive mapping check to skip.
 
 ## Mono library checks
 
@@ -100,7 +100,7 @@ The i386 jobs set `REQUIRE_I386_ON_X64=1` to verify that the callback tests and 
 
 All three Debian 11 jobs use the [Debian archive](https://www.debian.org/distrib/archive) and set `REQUIRE_LEGACY_GLIBC=1` to exercise the direct syscall on glibc 2.31. A second Mono process [tests the fallback when the syscall returns ENOSYS](Tests/OpenFlagsTests/README.md). CI uses `strace` on i386 and native ARM32 (`TEST_TIME64_ENOSYS=1`) and Mono DllMap under ARM32 QEMU user-mode emulation (`TEST_TIME64_ENOSYS=dllmap`). Debian 12 and 13 provide time64 setters even with a time32 libfuse.
 
-For i386, set `I386_TIME_BITS=32` or `64` to check the expected libfuse ABI in tests. FuseDotNet detects the loaded library's layout independently. The [platform workflow](.github/workflows/platform-tests.yml) builds its private i386 libfuse with `-D_FILE_OFFSET_BITS=64 -D_TIME_BITS=64`. To test that build locally, use the same defines when compiling the shims, point `FUSE_CFLAGS` at its source and generated headers and set `LD_LIBRARY_PATH` to its library directory. Both shim scripts already define `_FILE_OFFSET_BITS=64`.
+Set `I386_TIME_BITS` or `ARM32_TIME_BITS` to `32` or `64` to check the expected libfuse ABI in tests. FuseDotNet detects the loaded library's layout independently. The [platform workflow](.github/workflows/platform-tests.yml) builds private libfuse libraries with `-D_FILE_OFFSET_BITS=64` and either `-U_TIME_BITS -D_TIME_BITS=32` or `-U_TIME_BITS -D_TIME_BITS=64`. To test a private build locally, include the same time flags and paths to its source and generated headers in `FUSE_CFLAGS`. Set `LD_LIBRARY_PATH` to its library directory. Both shim scripts already define `_FILE_OFFSET_BITS=64`.
 
 To publish and run the sample itself on i386, use
 

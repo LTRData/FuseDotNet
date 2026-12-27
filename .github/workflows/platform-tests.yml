@@ -137,6 +137,33 @@ jobs:
             debian: bullseye
             time_bits: 32
             require_mmap: '0'
+          # Debian 13 switched armhf to time64. Build the other ABI on each release.
+          - arch: armhf
+            name: ARM32 Mono on ARM64
+            runner: ubuntu-24.04-arm
+            debian: bookworm
+            time_bits: 32
+            require_mmap: '0'
+          - arch: armhf
+            name: ARM32 Mono on ARM64
+            runner: ubuntu-24.04-arm
+            debian: bookworm
+            time_bits: 64
+            private_libfuse: true
+            require_mmap: '1'
+          - arch: armhf
+            name: ARM32 Mono on ARM64
+            runner: ubuntu-24.04-arm
+            debian: trixie
+            time_bits: 64
+            require_mmap: '1'
+          - arch: armhf
+            name: ARM32 Mono on ARM64
+            runner: ubuntu-24.04-arm
+            debian: trixie
+            time_bits: 32
+            private_libfuse: true
+            require_mmap: '1'
           - arch: i386
             debian: bullseye
             time_bits: 32
@@ -153,10 +180,12 @@ jobs:
           - arch: i386
             debian: bookworm
             time_bits: 64
+            private_libfuse: true
             require_mmap: '1'
           - arch: i386
             debian: trixie
             time_bits: 64
+            private_libfuse: true
             require_mmap: '1'
     env:
       ARCH: ${{ matrix.arch }}
@@ -167,7 +196,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/checkout@v7.0.1
-        if: matrix.time_bits == 64
+        if: matrix.private_libfuse
         with:
           repository: libfuse/libfuse
           ref: db2a1652f0351162a4f39d9f15f1e8ff036f7a6a # 3.17.2
@@ -253,20 +282,23 @@ jobs:
           fi
           mono --version
           multiarch=$(gcc -print-multiarch)
-          if [ "${I386_TIME_BITS:-}" = 64 ]; then
+          # Match the shims to the selected libfuse even when the compiler defaults differ.
+          time_flags="-U_TIME_BITS -D_TIME_BITS=${{ matrix.time_bits }}"
+          if [ "${{ matrix.private_libfuse }}" = true ]; then
             apt-get install -y --no-install-recommends meson ninja-build
-            # Build the library and the shims with the same glibc ABI.
-            CFLAGS="-D_FILE_OFFSET_BITS=64 -D_TIME_BITS=64" meson setup build /src/libfuse \
+            CFLAGS="-D_FILE_OFFSET_BITS=64 $time_flags" meson setup build /src/libfuse \
               --prefix=/usr -Dexamples=false -Dtests=false -Dutils=false -Duseroot=false
             ninja -C build
-            export FUSE_CFLAGS="-I/src/libfuse/include -I$PWD/build -D_TIME_BITS=64"
+            headers="-I/src/libfuse/include -I$PWD/build"
             export LD_LIBRARY_PATH="$PWD/build/lib"
             fuse="$LD_LIBRARY_PATH/libfuse3.so"
           else
             apt-get install -y --no-install-recommends fuse3 libfuse3-dev
             pkg-config --modversion fuse3
+            headers=$(pkg-config --cflags fuse3)
             fuse="/usr/lib/$multiarch/libfuse3.so"
           fi
+          export FUSE_CFLAGS="$headers $time_flags"
 
           # Export a private runtime for the unprivileged server on the host.
           mkdir -p /mono/bin /mono/etc/mono /mono/lib/mono/4.5/Facades

@@ -77,23 +77,29 @@ package require both mapping modes.
 ### ARM32 on a 64-bit Linux host
 
 The [ARM32 jobs](../../.github/workflows/platform-tests.yml) publish the server for
-`linux-arm` using `netstandard2.1` for Mono on Debian 11 and .NET 10 and 11 on
-Debian 12 and 13. Each Debian container supplies its own ARM32 loader,
+`linux-arm` using `netstandard2.1` for Mono or a self-contained .NET 10 or 11 build.
+Each Debian container supplies its own ARM32 loader,
 libfuse and runtime dependencies. The regular runner account starts the server outside
 Docker. ARM64 runners use native ARMv7 execution when available and QEMU otherwise.
 The Debian 11 ARM32 job on x64 always uses QEMU. The host runs
 `fusermount3` and the C client. Only the server uses the ARM32 libraries.
 
-Debian 11 and 12 use 32-bit time and a 104-byte `stat`. Their libfuse packages support
-the handle tests and mapping rejection. The mapping-allowed check skips when the capability
-is absent. Debian 13 uses 64-bit time and a 112-byte `stat`. Both mapping modes must
-pass there. The server verifies the process architecture, pointer width and selected
-`stat` size before mounting.
+The server checks the process architecture, pointer width and `stat` size before
+mounting. The time32 layout uses 104 bytes and time64 uses 112 bytes. Mono tests
+all of these combinations. The .NET jobs use the Debian 12 and 13 packages.
 
-To reproduce the Debian 11 run, publish as in the [i386 Mono example](#i386-mono-on-an-x64-linux-host)
-with `-r linux-arm`. Use the workflow's armhf Mono export and run the server with
-the following settings. Set `QEMU_ARM` to the path of a user-mode ARM emulator if
-the host needs one.
+| Debian | ARM32 libfuse | `ARM32_TIME_BITS` | `REQUIRE_DIRECT_IO_MMAP` |
+| --- | --- | --- | --- |
+| 11 | Packaged 3.10.3 | 32 | 0 |
+| 12 | Packaged 3.14.0 | 32 | 0 |
+| 12 | Private 3.17.2 | 64 | 1 |
+| 13 | Packaged 3.17.2 | 64 | 1 |
+| 13 | Private 3.17.2 | 32 | 1 |
+
+For Mono, publish as in the [i386 Mono example](#i386-mono-on-an-x64-linux-host)
+with `-r linux-arm`. Use the workflow's armhf Mono export and the settings above
+for the selected libfuse. The example uses Debian 11. Set `QEMU_ARM` to the path
+of a user-mode ARM emulator if the host needs one.
 
 ```sh
 export TEST_TARGET_FRAMEWORK=netstandard2.1 TEST_PUBLISH_DIR=Tests/Debug/mono/LiveTests
@@ -101,7 +107,7 @@ export MONO_ARMHF_PATH="$PWD/mono-armhf" ARM32_TIME_BITS=32 REQUIRE_DIRECT_IO_MM
 sh Tests/LiveTests/run.sh
 ```
 
-To reproduce the Debian 13 run, use the workflow's library export step to populate
+To reproduce the Debian 13 .NET run, use the workflow's library export step to populate
 `ARMHF_LIBRARY_PATH` with the loader and shared libraries, including `libfuse3.so`.
 The same `QEMU_ARM` setting applies.
 
