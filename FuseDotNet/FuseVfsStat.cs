@@ -9,18 +9,18 @@ public struct FuseVfsStat
 {
     unsafe static FuseVfsStat()
     {
-        if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux) && RuntimeInformation.OSArchitecture is Architecture.X64 or Architecture.Arm64)
+        if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux) && RuntimeInformation.ProcessArchitecture is Architecture.X64 or Architecture.Arm64)
         {
             pMarshalToNative = (nint pNative, in FuseVfsStat stat) => ((LinuxX64VfsStat*)pNative)->Initialize(stat);
             NativeStructSize = sizeof(LinuxX64VfsStat);
         }
-        else if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux) && RuntimeInformation.OSArchitecture is Architecture.X86 or Architecture.Arm)
+        else if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux) && RuntimeInformation.ProcessArchitecture is Architecture.X86 or Architecture.Arm)
         {
             pMarshalToNative = (nint pNative, in FuseVfsStat stat) => ((LinuxX86VfsStat*)pNative)->Initialize(stat);
             NativeStructSize = sizeof(LinuxX86VfsStat);
         }
 #if NETCOREAPP
-        else if (RuntimeInformation.IsOSPlatform(OSPlatform.FreeBSD) && RuntimeInformation.OSArchitecture == Architecture.X64)
+        else if (RuntimeInformation.IsOSPlatform(OSPlatform.FreeBSD) && RuntimeInformation.ProcessArchitecture == Architecture.X64)
         {
             pMarshalToNative = (nint pNative, in FuseVfsStat stat) => ((FreeBSDX64VfsStat*)pNative)->Initialize(stat);
             NativeStructSize = sizeof(FreeBSDX64VfsStat);
@@ -28,7 +28,7 @@ public struct FuseVfsStat
 #endif
         else
         {
-            throw new PlatformNotSupportedException($"Current platform {RuntimeInformation.OSDescription} {RuntimeInformation.OSArchitecture} not supported by FuseDotNet library");
+            throw new PlatformNotSupportedException($"Current process architecture {RuntimeInformation.ProcessArchitecture} on {RuntimeInformation.OSDescription} not supported by FuseDotNet library");
         }
     }
 

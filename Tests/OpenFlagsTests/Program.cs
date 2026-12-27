@@ -1,12 +1,14 @@
 using FuseDotNet;
 using FuseDotNet.Extensions;
-using MirrorFs;
 using System.Runtime.InteropServices;
+#if NETCOREAPP
+using MirrorFs;
 using System.Runtime.Versioning;
 using System.Text;
 
 [SupportedOSPlatform("linux")]
 [SupportedOSPlatform("freebsd")]
+#endif
 internal static class Program
 {
     private static int assertions;
@@ -16,6 +18,7 @@ internal static class Program
         CheckFlags();
         CheckFileOptions();
         CheckModes();
+#if NETCOREAPP
         var root = Path.Combine(Path.GetTempPath(), $"fusedotnet-{Guid.NewGuid():N}");
         Directory.CreateDirectory(root);
         try
@@ -32,6 +35,9 @@ internal static class Program
             Directory.Delete(root, recursive: true);
         }
         Console.WriteLine($"PASS: {assertions} native-flag, mode and MirrorFs assertions");
+#else
+        Console.WriteLine($"PASS: {assertions} native-flag, file-info and mode assertions");
+#endif
     }
 
     private static void CheckFlags()
@@ -48,9 +54,10 @@ internal static class Program
         Func<PosixOpenFlags>[] bsdOnly = [() => PosixOpenFlags.SharedLock, () => PosixOpenFlags.ExclusiveLock,
             () => PosixOpenFlags.Execute, () => PosixOpenFlags.Search, () => PosixOpenFlags.TtyInit,
             () => PosixOpenFlags.Verify, () => PosixOpenFlags.ResolveBeneath];
+        var isFreeBsd = RuntimeInformation.IsOSPlatform(OSPlatform.Create("FREEBSD"));
         for (var i = 0; i < bsdOnly.Length; i++)
         {
-            if (OperatingSystem.IsFreeBSD())
+            if (isFreeBsd)
             {
                 Equal(Native.open_flag_value((uint)(values.Length + i)), (int)bsdOnly[i](), "FreeBSD flag");
             }
@@ -63,7 +70,7 @@ internal static class Program
         string[] fields = ["flags", "fh", "lock_owner", "poll_events"];
         for (var i = 0; i < fields.Length; i++)
         {
-            var offset = (nuint)Marshal.OffsetOf<FuseFileInfo>(fields[i]);
+            var offset = (nuint)Marshal.OffsetOf<FuseFileInfo>(fields[i]).ToInt32();
             if (i > 0 && Native.FileInfoSize() == 32)
             {
                 offset -= 4; // Pre-3.17 i386 omits padding3. The proxy adapts this compact prefix.
@@ -88,10 +95,10 @@ internal static class Program
         Equal(raw & ~(int)PosixOpenFlags.Append, (int)(info.flags & ~PosixOpenFlags.Append), "clear one bit preserves others");
         Equal(true, (info.flags ^ PosixOpenFlags.Append) == (raw ^ (int)PosixOpenFlags.Append), "xor and integer equality");
         Equal(true, (PosixOpenFlags.ReadWrite | PosixOpenFlags.Append).HasFlag(PosixOpenFlags.ReadWrite | PosixOpenFlags.Append), "combined mask");
-        Equal(false, PosixOpenFlags.DataSync.HasFlag(PosixOpenFlags.SynchronousWrites) && OperatingSystem.IsLinux(), "data sync is not full Linux sync");
+        Equal(false, PosixOpenFlags.DataSync.HasFlag(PosixOpenFlags.SynchronousWrites) && RuntimeInformation.IsOSPlatform(OSPlatform.Linux), "data sync is not full Linux sync");
         Equal(true, typeof(PosixOpenFlags).GetMember("DirSync").Length == 0, "no compatibility alias");
         Equal(FileShare.ReadWrite | FileShare.Delete, info.flags.ToFileShare(), "ordinary sharing");
-        if (OperatingSystem.IsFreeBSD())
+        if (isFreeBsd)
         {
             Equal(FileShare.Read | FileShare.Delete, PosixOpenFlags.SharedLock.ToFileShare(), "shared lock");
             Equal(FileShare.Delete, PosixOpenFlags.ExclusiveLock.ToFileShare(), "exclusive lock");
@@ -107,7 +114,7 @@ internal static class Program
             ref var info = ref *(FuseFileInfo*)(start + 8);
             for (var bit = 0; bit <= 8; bit++)
             {
-                Array.Fill(buffer, (byte)0xA5);
+                buffer.AsSpan().Fill(0xA5);
                 // Keep an unknown high bit set and leave the padding and native tail poisoned.
                 *(uint*)(start + 12) = 0x80000000;
                 var before = buffer.ToArray();
@@ -149,6 +156,7 @@ internal static class Program
         Equal(FileAccess.ReadWrite, PosixOpenFlags.ReadWrite.ToFileAccess(), "read/write access");
     }
 
+#if NETCOREAPP
     private static void CheckMirror(string root)
     {
         using var operations = new MirrorFsOperations(root);
@@ -382,6 +390,7 @@ internal static class Program
         Equal(0, (int)operations.Release(default, ref info), "release result");
         Equal(true, info.Context is null, "release frees context");
     }
+#endif
 
     private static void Throws<T>(Action action, string message) where T : Exception
     {

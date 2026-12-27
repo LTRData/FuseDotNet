@@ -11,28 +11,28 @@ public struct FuseFileStat
 {
     unsafe static FuseFileStat()
     {
-        if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux) && RuntimeInformation.OSArchitecture == Architecture.X64)
+        if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux) && RuntimeInformation.ProcessArchitecture == Architecture.X64)
         {
             pMarshalToNative = (nint pNative, in FuseFileStat stat) => ((LinuxX64FileStat*)pNative)->Initialize(stat);
             NativeStructSize = sizeof(LinuxX64FileStat);
         }
-        else if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux) && RuntimeInformation.OSArchitecture == Architecture.Arm64)
+        else if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux) && RuntimeInformation.ProcessArchitecture == Architecture.Arm64)
         {
             pMarshalToNative = (nint pNative, in FuseFileStat stat) => ((LinuxArm64FileStat*)pNative)->Initialize(stat);
             NativeStructSize = sizeof(LinuxArm64FileStat);
         }
-        else if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux) && RuntimeInformation.OSArchitecture == Architecture.X86)
+        else if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux) && RuntimeInformation.ProcessArchitecture == Architecture.X86)
         {
             pMarshalToNative = (nint pNative, in FuseFileStat stat) => ((LinuxX86FileStat*)pNative)->Initialize(stat);
             NativeStructSize = sizeof(LinuxX86FileStat);
         }
-        else if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux) && RuntimeInformation.OSArchitecture == Architecture.Arm)
+        else if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux) && RuntimeInformation.ProcessArchitecture == Architecture.Arm)
         {
             pMarshalToNative = (nint pNative, in FuseFileStat stat) => ((LinuxArm32FileStat*)pNative)->Initialize(stat);
             NativeStructSize = sizeof(LinuxArm32FileStat);
         }
 #if NETCOREAPP
-        else if (RuntimeInformation.IsOSPlatform(OSPlatform.FreeBSD) && RuntimeInformation.OSArchitecture == Architecture.X64)
+        else if (RuntimeInformation.IsOSPlatform(OSPlatform.FreeBSD) && RuntimeInformation.ProcessArchitecture == Architecture.X64)
         {
             pMarshalToNative = (nint pNative, in FuseFileStat stat) => ((FreeBSDX64FileStat*)pNative)->Initialize(stat);
             NativeStructSize = sizeof(FreeBSDX64FileStat);
@@ -40,7 +40,7 @@ public struct FuseFileStat
 #endif
         else
         {
-            throw new PlatformNotSupportedException($"Current platform {RuntimeInformation.OSDescription} {RuntimeInformation.OSArchitecture} not supported by FuseDotNet library");
+            throw new PlatformNotSupportedException($"Current process architecture {RuntimeInformation.ProcessArchitecture} on {RuntimeInformation.OSDescription} not supported by FuseDotNet library");
         }
     }
 

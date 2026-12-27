@@ -2,6 +2,19 @@
 #include <fuse.h>
 #include <stddef.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
+
+size_t stat_size(void) { return sizeof(struct stat); }
+size_t statvfs_size(void) { return sizeof(struct statvfs); }
+
+int invoke_statfs(int (*callback)(const char *, struct statvfs *))
+{
+    struct statvfs stat = { 0 };
+    int result = callback("/", &stat);
+    if (result != 0)
+        return result;
+    return stat.f_bsize == 4096 && stat.f_blocks == 0x100000002ULL && stat.f_namemax == 255 ? 0 : -999;
+}
 
 uint32_t capability(unsigned int bit)
 {

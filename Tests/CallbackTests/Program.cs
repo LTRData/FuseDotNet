@@ -4,16 +4,30 @@ using FuseDotNet.Logging;
 using FuseDotNet.Native;
 using LTRData.Extensions.Native.Memory;
 using System.Runtime.InteropServices;
+#if NETCOREAPP
 using System.Runtime.Versioning;
 
 [SupportedOSPlatform("linux")]
 [SupportedOSPlatform("freebsd")]
+#endif
 internal static class Program
 {
     private static int assertions;
 
     private static unsafe void Main()
     {
+        Console.WriteLine($"OS {RuntimeInformation.OSArchitecture}, process {RuntimeInformation.ProcessArchitecture}, pointer size {IntPtr.Size}");
+        if (Environment.GetEnvironmentVariable("REQUIRE_I386_ON_X64") == "1")
+        {
+            Equal(Architecture.X64, RuntimeInformation.OSArchitecture, "x64 host");
+            Equal(Architecture.X86, RuntimeInformation.ProcessArchitecture, "i386 process");
+            Equal(4, IntPtr.Size, "32-bit pointers");
+        }
+
+        // Check the buffer sizes before a callback writes into either native structure.
+        Equal(Native.StatSize(), (nuint)FuseFileStat.NativeStructSize, "native stat size");
+        Equal(Native.StatVfsSize(), (nuint)FuseVfsStat.NativeStructSize, "native statvfs size");
+
         string[] fields = ["set_gid", "gid", "set_uid", "uid", "set_mode", "umask",
             "entry_timeout", "negative_timeout", "attr_timeout", "intr", "intr_signal",
             "remember", "hard_remove", "use_ino", "readdir_ino", "direct_io", "kernel_cache", "auto_cache"];
@@ -21,11 +35,12 @@ internal static class Program
         Equal((nuint)Marshal.SizeOf<FuseConfig>(), Native.config_prefix_size(), "configuration prefix size");
         for (var i = 0; i < fields.Length; i++)
         {
-            Equal((nuint)Marshal.OffsetOf<FuseConfig>(fields[i]), Native.config_offset((uint)i), fields[i]);
+            Equal((nuint)Marshal.OffsetOf<FuseConfig>(fields[i]).ToInt32(), Native.config_offset((uint)i), fields[i]);
         }
 
         var operations = new TestOperations();
         var proxy = new FuseOperationProxy(operations, new NullLogger());
+        Equal(0, Native.InvokeStatFs(proxy.statfs), "statfs field offsets and 64-bit block count");
         Equal(-(int)PosixResult.EEXIST, Native.invoke_rename(proxy.rename, 1), "no-replace result");
         Equal("destination", operations.Files["/to"], "no-replace preserves destination");
         Equal(FuseRenameFlags.NoReplace, operations.LastFlags, "no-replace flag forwarded");
@@ -145,8 +160,8 @@ internal static class Program
     private static void CheckUTime()
     {
         Equal(Native.timespec_size(), (nuint)Marshal.SizeOf<TimeSpec>(), "native timespec size");
-        Equal(Native.timespec_offset(0), (nuint)Marshal.OffsetOf<TimeSpec>(nameof(TimeSpec.tv_sec)), "tv_sec offset");
-        Equal(Native.timespec_offset(1), (nuint)Marshal.OffsetOf<TimeSpec>(nameof(TimeSpec.tv_nsec)), "tv_nsec offset");
+        Equal(Native.timespec_offset(0), (nuint)Marshal.OffsetOf<TimeSpec>(nameof(TimeSpec.tv_sec)).ToInt32(), "tv_sec offset");
+        Equal(Native.timespec_offset(1), (nuint)Marshal.OffsetOf<TimeSpec>(nameof(TimeSpec.tv_nsec)).ToInt32(), "tv_nsec offset");
 
         var now = Native.utime_now();
         var omit = Native.utime_omit();
@@ -157,7 +172,10 @@ internal static class Program
         var calls = 0;
 
         // tv_sec has no meaning for UTIME_NOW/UTIME_OMIT, even outside DateTime's range.
-        foreach (var ignoredSeconds in new nint[] { 0, nint.MinValue, nint.MaxValue })
+        nint[] seconds = IntPtr.Size == 4
+            ? [0, int.MinValue, int.MaxValue]
+            : [0, new IntPtr(long.MinValue), new IntPtr(long.MaxValue)];
+        foreach (var ignoredSeconds in seconds)
         {
             foreach (var atimeNsec in nanoseconds)
             {
@@ -307,6 +325,12 @@ internal static class Program
 
     private static class Native
     {
+        [DllImport("callback_tests", EntryPoint = "stat_size", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern nuint StatSize();
+        [DllImport("callback_tests", EntryPoint = "statvfs_size", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern nuint StatVfsSize();
+        [DllImport("callback_tests", EntryPoint = "invoke_statfs", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int InvokeStatFs(FuseOperations.fuse_f_statfs callback);
         [DllImport("callback_tests", EntryPoint = "capability", CallingConvention = CallingConvention.Cdecl)]
         internal static extern uint Capability(uint bit);
         [DllImport("callback_tests", EntryPoint = "set_capable", CallingConvention = CallingConvention.Cdecl)]
@@ -431,7 +455,11 @@ internal static class Program
         public PosixResult ReadDir(ReadOnlyNativeMemory<byte> path, out IEnumerable<FuseDirEntry> entries, ref FuseFileInfo info, long offset, FuseReadDirFlags flags) { entries = []; return PosixResult.ENOSYS; }
         public PosixResult Open(ReadOnlyNativeMemory<byte> path, ref FuseFileInfo info) => PosixResult.ENOSYS;
         public PosixResult Access(ReadOnlyNativeMemory<byte> path, PosixAccessMode mask) => PosixResult.ENOSYS;
-        public PosixResult StatFs(ReadOnlyNativeMemory<byte> path, out FuseVfsStat stat) { stat = default; return PosixResult.ENOSYS; }
+        public PosixResult StatFs(ReadOnlyNativeMemory<byte> path, out FuseVfsStat stat)
+        {
+            stat = new() { f_bsize = 4096, f_blocks = 0x100000002, f_namemax = 255 };
+            return PosixResult.Success;
+        }
         public PosixResult FSyncDir(ReadOnlyNativeMemory<byte> path, bool data, ref FuseFileInfo info) => PosixResult.ENOSYS;
         public PosixResult ReadLink(ReadOnlyNativeMemory<byte> path, NativeMemory<byte> target) => PosixResult.ENOSYS;
         public PosixResult ReleaseDir(ReadOnlyNativeMemory<byte> path, ref FuseFileInfo info) => PosixResult.ENOSYS;

@@ -18,6 +18,11 @@ cc -Wall -Wextra -Werror -D_FILE_OFFSET_BITS=64 -fPIC -shared \
     $cflags \
     Tests/OpenFlagsTests/native.c -o "$native_dir/libopen_flags_tests.so"
 target_framework=${TEST_TARGET_FRAMEWORK:-net10.0}
-LD_LIBRARY_PATH="$native_dir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+export LD_LIBRARY_PATH="$native_dir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+if [ "$target_framework" = net48 ]; then
+    # The i386 container runs the assembly built by the x64 SDK.
+    mono Tests/Debug/net48/FuseDotNet.OpenFlagsTests.exe
+else
     "${DOTNET:-dotnet}" run --project Tests/OpenFlagsTests/FuseDotNet.OpenFlagsTests.csproj \
-    -c Debug -f "$target_framework" -p:TargetFrameworks="$target_framework"
+        -c Debug -f "$target_framework" -p:TargetFrameworks="$target_framework"
+fi
