@@ -20,7 +20,9 @@ The suite checks native descriptor release, write-only access, read-only truncat
 
 The tests set timestamps through 2100 by path and by handle after unlink, checking nanoseconds and verifying that a replacement file stays unchanged. On older glibc, invalid nanoseconds must return `EINVAL` even for a date outside the time32 range.
 
-On Debian 11 i386, `REQUIRE_LEGACY_GLIBC=1` checks that libc lacks the time64 setters. After the full suite, the Mono test script uses `strace` to return `ENOSYS` for `utimensat_time64` in a separate process. Both time32 setters must preserve nanoseconds through the last representable second, reject seconds above and below the signed 32-bit range with `EOVERFLOW`, and leave both timestamps unchanged on error. The tests also pass out-of-range seconds with `UTIME_NOW` and `UTIME_OMIT` to verify that the setters ignore them.
+On Debian 11 i386 and ARM32, `REQUIRE_LEGACY_GLIBC=1` checks that libc lacks the time64 setters so the suite exercises the real `utimensat_time64` syscall.
+
+Set `TEST_TIME64_ENOSYS=1` on older glibc to run a separate Mono process under `strace` after the full suite. CI enables this on i386 because ARM32 may run under QEMU user-mode emulation, where guest `ptrace` is unavailable. The script verifies that `strace` injected `ENOSYS` for `utimensat_time64`. Both time32 setters must preserve nanoseconds through the last representable second, reject seconds above and below the signed 32-bit range with `EOVERFLOW`, and leave both timestamps unchanged on error. The tests also pass out-of-range seconds with `UTIME_NOW` and `UTIME_OMIT` to verify that the setters ignore them.
 
 All three runtimes use native `UTIME_NOW` and `UTIME_OMIT` values to exercise every combination of current, omitted and explicit access/modification times. They verify that omitted timestamps remain unchanged and that a request setting both timestamps to now uses one current-time value.
 

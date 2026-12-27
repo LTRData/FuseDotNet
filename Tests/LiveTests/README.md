@@ -77,20 +77,32 @@ package require both mapping modes.
 ### ARM32 on a 64-bit Linux host
 
 The [ARM32 jobs](../../.github/workflows/platform-tests.yml) publish the server for
-`linux-arm` on .NET 10 and 11. Each Debian container supplies its own ARM32 loader,
+`linux-arm` using `netstandard2.1` for Mono on Debian 11 and .NET 10 and 11 on
+Debian 12 and 13. Each Debian container supplies its own ARM32 loader,
 libfuse and runtime dependencies. The regular runner account starts the server outside
 Docker, using native ARMv7 execution when available and QEMU otherwise. The host runs
 `fusermount3` and the C client. Only the server uses the ARM32 libraries.
 
-Debian 12 uses 32-bit time and a 104-byte `stat`. Its libfuse 3.14.0 supports the
-handle tests and mapping rejection. The mapping-allowed check skips when the capability
+Debian 11 and 12 use 32-bit time and a 104-byte `stat`. Their libfuse packages support
+the handle tests and mapping rejection. The mapping-allowed check skips when the capability
 is absent. Debian 13 uses 64-bit time and a 112-byte `stat`. Both mapping modes must
 pass there. The server verifies the process architecture, pointer width and selected
 `stat` size before mounting.
 
+To reproduce the Debian 11 run, publish as in the [i386 Mono example](#i386-mono-on-an-x64-linux-host)
+with `-r linux-arm`. Use the workflow's armhf Mono export and run the server with
+the following settings. Set `QEMU_ARM` to the path of a user-mode ARM emulator if
+the host needs one.
+
+```sh
+export TEST_TARGET_FRAMEWORK=netstandard2.1 TEST_PUBLISH_DIR=Tests/Debug/mono/LiveTests
+export MONO_ARMHF_PATH="$PWD/mono-armhf" ARM32_TIME_BITS=32 REQUIRE_DIRECT_IO_MMAP=0
+sh Tests/LiveTests/run.sh
+```
+
 To reproduce the Debian 13 run, use the workflow's library export step to populate
 `ARMHF_LIBRARY_PATH` with the loader and shared libraries, including `libfuse3.so`.
-Set `QEMU_ARM` to the path of a user-mode ARM emulator if the host needs one.
+The same `QEMU_ARM` setting applies.
 
 ```sh
 export TEST_TARGET_FRAMEWORK=net10.0 TEST_PUBLISH_DIR=Tests/Debug/arm/net10.0/LiveTests

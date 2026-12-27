@@ -117,33 +117,42 @@ jobs:
           done
 
   mono:
-    name: i386 Mono on x64 (Debian ${{ matrix.debian }}, time${{ matrix.time_bits }})
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    name: ${{ matrix.arch == 'armhf' && 'ARM32 Mono on ARM64' || 'i386 Mono on x64' }} (Debian ${{ matrix.debian }}, time${{ matrix.time_bits }})
+    runs-on: ${{ matrix.arch == 'armhf' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
         include:
           # libfuse 3.10.3 and 3.14.0 cannot negotiate shared direct I/O mappings.
-          - debian: bullseye
+          - arch: armhf
+            debian: bullseye
             time_bits: 32
             require_mmap: '0'
-          - debian: bookworm
+          - arch: i386
+            debian: bullseye
             time_bits: 32
             require_mmap: '0'
-          - debian: trixie
+          - arch: i386
+            debian: bookworm
+            time_bits: 32
+            require_mmap: '0'
+          - arch: i386
+            debian: trixie
             time_bits: 32
             require_mmap: '1'
           # Debian 12 and 13 also support a private time64 build on i386.
-          - debian: bookworm
+          - arch: i386
+            debian: bookworm
             time_bits: 64
             require_mmap: '1'
-          - debian: trixie
+          - arch: i386
+            debian: trixie
             time_bits: 64
             require_mmap: '1'
     env:
-      I386_TIME_BITS: ${{ matrix.time_bits }}
-      REQUIRE_I386_ON_X64: '1'
+      ARCH: ${{ matrix.arch }}
+      IMAGE: debian:${{ matrix.debian }}-slim
       TEST_TARGET_FRAMEWORK: netstandard2.1
     steps:
       - uses: actions/checkout@v7.0.1
@@ -159,14 +168,29 @@ jobs:
       - uses: actions/setup-dotnet@v6.0.0
         with:
           dotnet-version: 11.0.x
+      - name: Select the Mono target and expected native ABI
+        run: |
+          if [ "$ARCH" = armhf ]; then
+            echo "RID=linux-arm"
+            echo "PLATFORM=linux/arm/v7"
+            echo "ARM32_TIME_BITS=${{ matrix.time_bits }}"
+            echo "MONO_ARMHF_PATH=$RUNNER_TEMP/mono-$ARCH"
+          else
+            echo "RID=linux-x86"
+            echo "PLATFORM=linux/386"
+            echo "I386_TIME_BITS=${{ matrix.time_bits }}"
+            echo "REQUIRE_I386_ON_X64=1"
+            echo "MONO_I386_PATH=$RUNNER_TEMP/mono-$ARCH"
+          fi >> "$GITHUB_ENV"
       - name: Publish all three netstandard2.1 test suites for Mono
         run: |
           for suite in CallbackTests OpenFlagsTests LiveTests; do
             dotnet publish "Tests/$suite/FuseDotNet.$suite.csproj" -c Debug -f "$TEST_TARGET_FRAMEWORK" \
-              -p:TargetFrameworks="$TEST_TARGET_FRAMEWORK" -r linux-x86 --self-contained false \
+              -p:TargetFrameworks="$TEST_TARGET_FRAMEWORK" -r "$RID" --self-contained false \
               -p:UseAppHost=false -o "Tests/Debug/mono/$suite"
           done
-      - name: Prepare host FUSE
+      - &prepare-32bit-host
+        name: Prepare host FUSE and enable QEMU if needed
         run: |
           sudo apt-get update
           sudo apt-get install -y fuse3
@@ -174,14 +198,26 @@ jobs:
           fusermount3 --version
           id -un
           test -c /dev/fuse && test -r /dev/fuse && test -w /dev/fuse
-      - name: Export the Debian Mono runtime and run the i386 shims
+          if [ -z "${ARM32_TIME_BITS:-}" ]; then exit 0; fi
+          docker pull --platform linux/arm/v7 "$IMAGE"
+          if docker run --rm --platform linux/arm/v7 "$IMAGE" /bin/true; then
+            echo "Runner already supports ARMv7 execution"
+          else
+            echo "Enabling QEMU for ARMv7 execution"
+            sudo apt-get install -y qemu-user-static
+            # Ubuntu ships the ARM rule disabled on ARM64 hosts.
+            sudo /usr/lib/systemd/systemd-binfmt /usr/share/doc/qemu-user-static/qemu-arm.conf
+            docker run --rm --platform linux/arm/v7 "$IMAGE" /bin/true
+            echo "QEMU_ARM=/usr/bin/qemu-arm-static" >> "$GITHUB_ENV"
+          fi
+      - name: Export the Debian Mono runtime and run the 32-bit shims
         run: |
-          mkdir -p "$RUNNER_TEMP/mono-i386" libfuse
-          docker run --rm -i --platform linux/386 -v "$GITHUB_WORKSPACE/Tests:/src/Tests:ro" -w /work \
-            -v "$GITHUB_WORKSPACE/libfuse:/src/libfuse:ro" -v "$RUNNER_TEMP/mono-i386:/mono" \
-            -e TEST_TARGET_FRAMEWORK -e REQUIRE_I386_ON_X64 -e I386_TIME_BITS \
-            debian:${{ matrix.debian }}-slim sh -eu <<'DEBIAN'
-          test "$(dpkg --print-architecture)" = i386
+          mkdir -p "$RUNNER_TEMP/mono-$ARCH" libfuse
+          docker run --rm -i --platform "$PLATFORM" -v "$GITHUB_WORKSPACE/Tests:/src/Tests:ro" -w /work \
+            -v "$GITHUB_WORKSPACE/libfuse:/src/libfuse:ro" -v "$RUNNER_TEMP/mono-$ARCH:/mono" \
+            -e ARCH -e TEST_TARGET_FRAMEWORK -e REQUIRE_I386_ON_X64 -e I386_TIME_BITS -e ARM32_TIME_BITS \
+            "$IMAGE" sh -eu <<'DEBIAN'
+          test "$(dpkg --print-architecture)" = "$ARCH"
           getconf GNU_LIBC_VERSION
           . /etc/os-release
           if [ "$VERSION_CODENAME" = bullseye ]; then
@@ -189,15 +225,20 @@ jobs:
             printf '%s\n' 'deb http://archive.debian.org/debian bullseye main' \
               'deb http://archive.debian.org/debian-security bullseye-security main' >/etc/apt/sources.list
             export REQUIRE_LEGACY_GLIBC=1
+            # Guest strace cannot use ptrace under QEMU user-mode emulation.
+            if [ "$ARCH" = i386 ]; then
+              export TEST_TIME64_ENOSYS=1
+            fi
           fi
           apt-get update
           apt-get install -y --no-install-recommends gcc libc6-dev pkg-config \
             mono-runtime libmono-system-core4.0-cil libmono-system-numerics4.0-cil
-          if [ "${REQUIRE_LEGACY_GLIBC:-0}" = 1 ]; then
+          if [ "${TEST_TIME64_ENOSYS:-0}" = 1 ]; then
             apt-get install -y --no-install-recommends strace
           fi
           mono --version
-          if [ "$I386_TIME_BITS" = 64 ]; then
+          multiarch=$(gcc -print-multiarch)
+          if [ "${I386_TIME_BITS:-}" = 64 ]; then
             apt-get install -y --no-install-recommends meson ninja-build
             # Build the library and the shims with the same glibc ABI.
             CFLAGS="-D_FILE_OFFSET_BITS=64 -D_TIME_BITS=64" meson setup build /src/libfuse \
@@ -209,15 +250,15 @@ jobs:
           else
             apt-get install -y --no-install-recommends fuse3 libfuse3-dev
             pkg-config --modversion fuse3
-            fuse=/usr/lib/i386-linux-gnu/libfuse3.so
+            fuse="/usr/lib/$multiarch/libfuse3.so"
           fi
 
-          # Export a private runtime for the unprivileged server on the x64 host.
+          # Export a private runtime for the unprivileged server on the host.
           mkdir -p /mono/bin /mono/etc/mono /mono/lib/mono/4.5/Facades
           cp /usr/bin/mono-sgen /mono/bin/
-          cp -L /lib/i386-linux-gnu/*.so.* /mono/lib/
+          cp -L /lib/"$multiarch"/*.so.* /mono/lib/
           if [ ! /lib -ef /usr/lib ]; then
-            cp -L /usr/lib/i386-linux-gnu/*.so.* /mono/lib/
+            cp -L /usr/lib/"$multiarch"/*.so.* /mono/lib/
           fi
           cp -L "$fuse" /usr/lib/libmono-native.so /mono/lib/
           cp -L /usr/lib/mono/4.5/*.dll /mono/lib/mono/4.5/
@@ -238,11 +279,11 @@ jobs:
             TEST_PUBLISH_DIR="Tests/Debug/mono/$suite" sh "Tests/$suite/run.sh"
           done
           DEBIAN
-      - name: Run unprivileged i386 Mono live mounts with the host client
+      - name: Run unprivileged Mono live mounts with the host client
         env:
           REQUIRE_DIRECT_IO_MMAP: ${{ matrix.require_mmap }}
         run: |
-          export TMPDIR="$HOME" MONO_I386_PATH="$RUNNER_TEMP/mono-i386"
+          export TMPDIR="$HOME"
           TEST_PUBLISH_DIR=Tests/Debug/mono/LiveTests sh Tests/LiveTests/run.sh
 
   arm32:
@@ -282,25 +323,7 @@ jobs:
                 -o "Tests/Debug/arm/$framework/$suite"
             done
           done
-      - name: Prepare host FUSE and enable QEMU if needed
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y fuse3
-          uname -a
-          fusermount3 --version
-          id -un
-          test -c /dev/fuse && test -r /dev/fuse && test -w /dev/fuse
-          docker pull --platform linux/arm/v7 "$IMAGE"
-          if docker run --rm --platform linux/arm/v7 "$IMAGE" /bin/true; then
-            echo "Runner already supports ARMv7 execution"
-          else
-            echo "Enabling QEMU for ARMv7 execution"
-            sudo apt-get install -y qemu-user-static
-            # Ubuntu ships the ARM rule disabled on ARM64 hosts.
-            sudo /usr/lib/systemd/systemd-binfmt /usr/share/doc/qemu-user-static/qemu-arm.conf
-            docker run --rm --platform linux/arm/v7 "$IMAGE" /bin/true
-            echo "QEMU_ARM=/usr/bin/qemu-arm-static" >> "$GITHUB_ENV"
-          fi
+      - *prepare-32bit-host
       - name: Compile armhf shims and run callback and MirrorFs tests
         run: |
           mkdir "$RUNNER_TEMP/armhf"
