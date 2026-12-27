@@ -30,14 +30,17 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - name: Publish all three netstandard2.1 suites on the host
-        run: sh Tests/publish-mono.sh freebsd-arm64
+        run: |
+          export LocalNuGetPath="$RUNNER_TEMP/mono-packages"
+          mkdir -p "$LocalNuGetPath"
+          sh Tests/publish-mono.sh freebsd-arm64
       - name: Restore the staged Mono runtime
         id: runtime
         uses: actions/cache/restore@v5
         with:
           path: ${{ env.RUNTIME }}
           key: mono-freebsd-15.2-aarch64-${{ env.PORTS_REVISION }}-${{ hashFiles('.github/scripts/freebsd-arm64-mono.sh') }}
-      - name: Fetch the pinned port and distfiles on the host
+      - name: Fetch the pinned port and Mono source on the host
         if: steps.runtime.outputs.cache-hit != 'true'
         shell: bash
         run: |
@@ -51,8 +54,7 @@ jobs:
           mkdir distfiles
           cd distfiles
           curl --retry 3 -fsSLO https://download.mono-project.com/sources/mono/mono-6.8.0.123.tar.xz
-          curl --retry 3 -fsSLO https://download.mono-project.com/monolite/monolite-linux-1798d23b-3dbc-4161-b3f4-6bb00134ee4e-latest.tar.gz
-          awk '/^SHA256/ {print $4, substr($2, 2, length($2) - 2)}' ../lang/mono6.8/distinfo | sha256sum --check
+          awk '/^SHA256 \(mono-/ {print $4, substr($2, 2, length($2) - 2)}' ../lang/mono6.8/distinfo | sha256sum --check
       - name: Boot the FreeBSD ARM64 guest and install native test dependencies
         uses: vmactions/freebsd-vm@ce0e1b31d546d0c27ad43c9ec18f10bca2487915 # v1.6.1
         with:
