@@ -58,12 +58,7 @@ jobs:
           done
       - &publish-mono-tests
         name: Publish all three netstandard2.1 test suites for Mono
-        run: |
-          for suite in CallbackTests OpenFlagsTests LiveTests; do
-            dotnet publish "Tests/$suite/FuseDotNet.$suite.csproj" -c Debug -f "$TEST_TARGET_FRAMEWORK" \
-              -p:TargetFrameworks="$TEST_TARGET_FRAMEWORK" -r "$RID" --self-contained false \
-              -p:UseAppHost=false -o "Tests/Debug/mono/$suite"
-          done
+        run: sh Tests/publish-mono.sh "$RID"
       - name: Run callback and open flags tests on Mono
         run: |
           for suite in CallbackTests OpenFlagsTests; do
@@ -375,7 +370,7 @@ jobs:
           sh Tests/run-arm32-dotnet.sh LiveTests
 
   freebsd:
-    name: FreeBSD 15 x64 shims and live mount (.NET 10)
+    name: FreeBSD 15 x64 shims and live mounts (.NET 10 and Mono)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -391,14 +386,22 @@ jobs:
             # The quarterly repository still ships .NET 9.
             mkdir -p /usr/local/etc/pkg/repos
             echo 'FreeBSD-ports: { url: "pkg+https://pkg.FreeBSD.org/${ABI}/latest" }' > /usr/local/etc/pkg/repos/FreeBSD.conf
-            pkg install -y dotnet fusefs-libs3 pkgconf
+            # The unversioned mono package selects 5.20, which lacks .NET Standard 2.1.
+            pkg install -y dotnet fusefs-libs3 pkgconf mono6.8
           run: |
             set -eu
             uname -a
             dotnet --info
+            mono --version
             pkg-config --modversion fuse3
             TEST_TARGET_FRAMEWORK=net10.0 sh Tests/CallbackTests/run.sh
             TEST_TARGET_FRAMEWORK=net10.0 sh Tests/OpenFlagsTests/run.sh
+            sh Tests/publish-mono.sh freebsd-x64
+            export TEST_TARGET_FRAMEWORK=netstandard2.1
+            for suite in CallbackTests OpenFlagsTests; do
+              TEST_PUBLISH_DIR="Tests/Debug/mono/$suite" sh "Tests/$suite/run.sh"
+            done
             kldload -n fusefs
             test -c /dev/fuse
             TEST_TARGET_FRAMEWORK=net10.0 sh Tests/LiveTests/run.sh
+            TEST_PUBLISH_DIR=Tests/Debug/mono/LiveTests sh Tests/LiveTests/run.sh

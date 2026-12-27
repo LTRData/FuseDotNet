@@ -31,7 +31,7 @@ The current native platform mappings are:
 | Operating system | Architectures | Notes |
 | --- | --- | --- |
 | Linux | x86, x64, ARM32, ARM64 | Requires a compatible runtime and native FUSE 3 installation. |
-| FreeBSD | x64 | Use a `net8.0`, `net9.0`, `net10.0` or `net11.0` build; FreeBSD stat marshalling and unmount handling are excluded from the .NET Standard and .NET Framework builds. |
+| FreeBSD | x64 | All targets use the same FreeBSD native mappings. CI exercises .NET 10 and the `netstandard2.1` build on Mono 6.8. |
 
 Install FUSE 3 separately and ensure the native library can be resolved as `fuse3`. The host also needs kernel FUSE support and appropriate device and mount-point permissions. Framework compatibility alone does not add Windows or macOS support.
 
@@ -125,7 +125,8 @@ TEST_TARGET_FRAMEWORK=net11.0 sh Tests/OpenFlagsTests/run.sh
 
 The [platform workflow](.github/workflows/platform-tests.yml) also runs live mounts
 on Linux and FreeBSD, tests multiple libfuse releases, checks i386 and ARM32 native
-layouts and runs both shim suites on FreeBSD x64. Linux i386 runs the [library checks](BUILD.md#mono-library-checks)
+layouts and runs both shim suites and [live mounts](Tests/LiveTests/README.md#freebsd)
+on FreeBSD x64 with .NET 10 and Mono. Linux i386 runs the [library checks](BUILD.md#mono-library-checks)
 and [live mounts](Tests/LiveTests/README.md#i386-mono-on-an-x64-linux-host) under Mono on an x64 host.
 [ARM32 tests](BUILD.md#arm32-runtime-checks) cover both timestamp layouts and
 [live mounts](Tests/LiveTests/README.md#arm32-on-a-64-bit-linux-host) using Mono on

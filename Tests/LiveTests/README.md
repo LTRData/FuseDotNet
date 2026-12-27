@@ -141,17 +141,23 @@ the application DLL beside it. After publishing both .NET versions, run
 
 ## FreeBSD
 
-The FreeBSD 15 amd64 CI guest uses the .NET 10 SDK, `fusefs-libs3`, `pkgconf` and the base
+The FreeBSD 15 amd64 CI guest uses the .NET 10 SDK, `mono6.8`, `fusefs-libs3`, `pkgconf` and the base
 system compiler and mount tools. Load the kernel module as root if needed. Run the test as
-an account with permission to use `/dev/fuse`, mount with `mount_fusefs` and unmount with
-`umount`. The CI guest runs these commands as root.
+an account with permission to use `/dev/fuse`, mount with `mount_fusefs` and unmount the
+filesystem. The CI guest runs these commands as root.
 
 ```sh
 kldload -n fusefs
 TEST_TARGET_FRAMEWORK=net10.0 sh Tests/LiveTests/run.sh
+sh Tests/publish-mono.sh freebsd-x64
+TEST_TARGET_FRAMEWORK=netstandard2.1 TEST_PUBLISH_DIR=Tests/Debug/mono/LiveTests sh Tests/LiveTests/run.sh
 ```
 
-FreeBSD uses one mount. Its FUSE driver [forwards only the access mode](https://github.com/freebsd/freebsd-src/blob/releng/15.2/sys/fs/fuse/fuse_file.h#L163-L178)
+FreeBSD uses one mount per runtime. A second process on the same runtime calls
+`Fuse.Unmount`. The script checks the mount table and waits for the server to exit.
+It uses `umount` for cleanup if the test fails.
+
+The FreeBSD FUSE driver [forwards only the access mode](https://github.com/freebsd/freebsd-src/blob/releng/15.2/sys/fs/fuse/fuse_file.h#L163-L178)
 and [selects the append offset in the kernel](https://github.com/freebsd/freebsd-src/blob/releng/15.2/sys/fs/fuse/fuse_io.c#L337-L338).
 The live client checks that a write after seeking to zero still appends. The
 [MirrorFs tests](../OpenFlagsTests/README.md) supply `O_APPEND` directly to the

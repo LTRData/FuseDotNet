@@ -43,7 +43,7 @@ The [platform workflow](.github/workflows/platform-tests.yml) adds the following
 - Each release also supplies the headers for [compile-time layout checks](Tests/CallbackTests/layout32.c) using Linux i386 and ARM32 cross-compilers.
 - Debian armhf containers run both [ARM32 suites](#arm32-runtime-checks) under Mono on Debian 11, 12 and 13. Debian 12 and 13 also run .NET 10 and 11. All jobs run [ARM32 live mounts](Tests/LiveTests/README.md#arm32-on-a-64-bit-linux-host) with the host's mount helper and C client.
 - Debian 11, 12 and 13 i386 containers run the [Mono library checks](#mono-library-checks) and supply the runtime for [i386 live mounts](Tests/LiveTests/README.md#i386-mono-on-an-x64-linux-host) on x64 hosts. All three use their packaged time32 libfuse. Debian 12 and 13 also run with a private time64 build of libfuse 3.17.2. The packages exercise both the compact and padded file information layouts.
-- A FreeBSD 15 amd64 VM runs both shim suites and the [FreeBSD live mount test](Tests/LiveTests/README.md#freebsd) on .NET 10. Install `dotnet`, `fusefs-libs3` and `pkgconf` from the latest package branch. Only the live test needs the `fusefs` kernel module and mount permissions.
+- A FreeBSD 15 amd64 VM runs both shim suites and the [FreeBSD live mount test](Tests/LiveTests/README.md#freebsd) on .NET 10 and Mono. Install `dotnet`, `mono6.8`, `fusefs-libs3` and `pkgconf` from the latest package branch. Only the live test needs the `fusefs` kernel module and mount permissions.
 
 For live tests, use a disposable backing directory and mount point with appropriate FUSE permissions; MirrorFs can modify backing data. Unmount before releasing resources. Test concurrency where relevant and record host OS, architecture, native libfuse version and runtime. A native shim pass is not live filesystem qualification.
 
@@ -82,17 +82,13 @@ After publishing both .NET versions, run `sh Tests/run-arm32-dotnet.sh CallbackT
 
 ## Mono library checks
 
-Publish the two shim suites for `netstandard2.1` with the .NET SDK. The examples use `linux-x86` for i386. For x64, ARM64 or ARM32, substitute `linux-x64`, `linux-arm64` or `linux-arm` respectively. MirrorFs calls Linux libc directly and requires no Mono.Posix package.
+Publish the two shim suites and the live server for `netstandard2.1` with the .NET SDK. The example uses `linux-x86` for i386. For Linux x64, ARM64 or ARM32, substitute `linux-x64`, `linux-arm64` or `linux-arm` respectively. Use `freebsd-x64` for FreeBSD amd64. MirrorFs calls libc directly and requires no Mono.Posix package.
 
 ```sh
-for suite in CallbackTests OpenFlagsTests; do
-    dotnet publish "Tests/$suite/FuseDotNet.$suite.csproj" -c Debug -f netstandard2.1 \
-        -p:TargetFrameworks=netstandard2.1 -r linux-x86 --self-contained false \
-        -p:UseAppHost=false -o "Tests/Debug/mono/$suite"
-done
+sh Tests/publish-mono.sh linux-x86
 ```
 
-On the test host, provide Mono with the `netstandard.dll` facade, a C compiler, pkg-config and libfuse 3 development files for the same process architecture. On Debian and Ubuntu 26.04 the facade comes from `mono-devel`. If using a separate host, copy the `Tests` directory including `Tests/Debug/mono`. The scripts compile the native shims and run the published DLLs under Mono.
+On the test host, provide Mono with the `netstandard.dll` facade, a C compiler, pkg-config and libfuse 3 development files for the same process architecture. On Debian and Ubuntu 26.04 the facade comes from `mono-devel`. On FreeBSD use `mono6.8` because the default `mono` package selects 5.20, which lacks .NET Standard 2.1. If using a separate host, copy the `Tests` directory including `Tests/Debug/mono`. The scripts compile the native shims and run the published DLLs under Mono.
 
 ```sh
 for suite in CallbackTests OpenFlagsTests; do
