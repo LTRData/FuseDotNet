@@ -107,27 +107,23 @@ export MONO_ARMHF_PATH="$PWD/mono-armhf" ARM32_TIME_BITS=32 REQUIRE_DIRECT_IO_MM
 sh Tests/LiveTests/run.sh
 ```
 
-For the Debian 13 .NET run with the packaged libfuse, use the workflow's library
-export step to populate `ARMHF_LIBRARY_PATH` with the loader and shared libraries,
-including `libfuse3.so`. The same `QEMU_ARM` setting applies.
+For Debian 12 and 13, each job exports the ARM32 loader, libfuse and .NET runtime
+dependencies to `$MONO_ARMHF_PATH/lib`. Both .NET versions use that directory
+and the same `QEMU_ARM` setting as Mono. Use the export and settings for the
+selected row above. This example uses Debian 13's packaged libfuse.
 
 ```sh
 export TEST_TARGET_FRAMEWORK=net10.0 TEST_PUBLISH_DIR=Tests/Debug/arm/net10.0/LiveTests
 dotnet publish Tests/LiveTests/FuseDotNet.LiveTests.csproj -c Debug -f "$TEST_TARGET_FRAMEWORK" \
     -p:TargetFrameworks="$TEST_TARGET_FRAMEWORK" -r linux-arm --self-contained -o "$TEST_PUBLISH_DIR"
-export ARMHF_LIBRARY_PATH="$PWD/armhf" ARM32_TIME_BITS=64 REQUIRE_DIRECT_IO_MMAP=1
+export MONO_ARMHF_PATH="$PWD/mono-armhf" ARM32_TIME_BITS=64 REQUIRE_DIRECT_IO_MMAP=1
+export ARMHF_LIBRARY_PATH="$MONO_ARMHF_PATH/lib"
 sh Tests/LiveTests/run.sh
 ```
 
-For the Debian 12 package use `ARM32_TIME_BITS=32` and `REQUIRE_DIRECT_IO_MMAP=0`.
 The script copies the loader into the publish directory so the .NET app host can find
-the application DLL beside it.
-
-The private builds share one library directory across Mono and both .NET versions.
-Use the corresponding Mono job's export, which includes the .NET runtime dependencies,
-and set `ARMHF_LIBRARY_PATH="$MONO_ARMHF_PATH/lib"`. Use the time width from the table
-and `REQUIRE_DIRECT_IO_MMAP=1`. After publishing both .NET versions, run
-`sh Tests/run-arm32-dotnet.sh LiveTests`.
+the application DLL beside it. After publishing both .NET versions, run
+`sh Tests/run-arm32-dotnet.sh LiveTests` to test both with the selected libfuse.
 
 ## FreeBSD
 

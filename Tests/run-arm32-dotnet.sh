@@ -2,7 +2,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 
-# The private libfuse jobs also run Mono with TEST_TARGET_FRAMEWORK=netstandard2.1.
+# Override the Mono job's netstandard2.1 target for each self-contained .NET run.
 for framework in net10.0 net11.0; do
     for suite in "$@"; do
         echo "Running $suite on $framework"

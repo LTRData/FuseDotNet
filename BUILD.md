@@ -51,7 +51,9 @@ For live tests, use a disposable backing directory and mount point with appropri
 
 The ARM64 runner checks whether an ARMv7 container can execute and enables QEMU only if needed. A second Debian 11 job always runs ARM32 Mono under QEMU on x64 so every platform workflow tests DllMap injection and the emulated live server.
 
-The native shims use the time ABI of the selected libfuse and 64-bit file offsets. The armhf packages use time32 on Debian 11 and 12 and [time64 on Debian 13](https://www.debian.org/releases/trixie/release-notes/whats-new.en.html). On Debian 12 and 13, Mono and .NET 10 and 11 test both ABIs. The ARM32 Mono jobs build libfuse 3.17.2 once for the other ABI (time64 on Debian 12 and time32 on Debian 13) and run all three runtimes against that build.
+The native shims use the time ABI of the selected libfuse and 64-bit file offsets. The armhf packages use time32 on Debian 11 and 12 and [time64 on Debian 13](https://www.debian.org/releases/trixie/release-notes/whats-new.en.html).
+
+Debian 12 and 13 each have two ARM32 jobs. One uses the packaged libfuse and the other builds libfuse 3.17.2 for the alternate ABI (time64 on Debian 12 and time32 on Debian 13). Each job runs the shim suites on Mono, .NET 10 and .NET 11 in the same container and exports one set of libraries for all three live servers.
 
 For [Mono](#mono-library-checks), use `linux-arm` and set `ARM32_TIME_BITS` to match the selected libfuse. On Debian 11 also set `REQUIRE_LEGACY_GLIBC=1`. Its glibc 2.31 lacks the symbols required by the .NET 10 and 11 ARM32 runtimes. The .NET tests use self-contained `linux-arm` executables.
 
