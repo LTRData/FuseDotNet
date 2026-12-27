@@ -1,5 +1,4 @@
 using FuseDotNet;
-using FuseDotNet.Extensions;
 using LTRData.Extensions.Native.Memory;
 using MirrorFs;
 using System.Runtime.InteropServices;
@@ -72,41 +71,7 @@ internal sealed class DirectIoMirror(string root, bool allowMmap) : MirrorFsOper
 
     public new PosixResult Open(ReadOnlyNativeMemory<byte> path, ref FuseFileInfo info)
     {
-#if NETSTANDARD2_1
-        // Mono cannot construct a FileStream from MirrorFs's native append descriptor.
-        if (info.flags.HasFlag(PosixOpenFlags.Append))
-        {
-            return PosixResult.ENOTSUP;
-        }
-#endif
         info.options |= FuseFileInfoOptions.direct_io;
         return base.Open(path, ref info);
     }
-
-#if NETSTANDARD2_1
-    // MirrorFs.Create calls its own Open, bypassing the append check above.
-    PosixResult IFuseOperations.Create(ReadOnlyNativeMemory<byte> path, int mode, ref FuseFileInfo info)
-        => Open(path, ref info);
-
-    PosixResult IFuseOperations.GetAttr(ReadOnlyNativeMemory<byte> path, out FuseFileStat stat, ref FuseFileInfo info)
-    {
-        if (info.Context is not FileStream stream)
-        {
-            return base.GetAttr(path, out stat, ref info);
-        }
-
-        // After ftruncate libfuse queries the open file. Its name may already
-        // refer to another file. All fixtures are writable regular files.
-        lock (stream)
-        {
-            stat = new()
-            {
-                st_mode = FileAttributes.Normal.ToPosixFileMode(),
-                st_size = stream.Length
-            };
-        }
-
-        return PosixResult.Success;
-    }
-#endif
 }

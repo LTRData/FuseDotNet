@@ -48,12 +48,14 @@ internal class MirrorFsOperations(string basePath) : IFuseOperations
     public PosixResult GetAttr(ReadOnlyNativeMemory<byte> fileNamePtr, out FuseFileStat stat, ref FuseFileInfo fileInfo)
     {
         stat = default;
-#if NET7_0_OR_GREATER
         if (fileInfo.Context is FileStream stream)
         {
             lock (stream)
             {
                 var handle = stream.SafeFileHandle;
+#if NETSTANDARD2_1
+                return NativeMethods.GetAttr(handle, out stat);
+#else
                 stat.st_size = stream.Length;
                 stat.st_birthtim = File.GetCreationTimeUtc(handle);
                 stat.st_mtim = File.GetLastWriteTimeUtc(handle);
@@ -61,9 +63,10 @@ internal class MirrorFsOperations(string basePath) : IFuseOperations
                 stat.st_atim = File.GetLastAccessTimeUtc(handle);
                 stat.st_mode = File.GetAttributes(handle).ToPosixFileMode();
                 return PosixResult.Success;
+#endif
             }
         }
-#endif
+
         // OpenDir stores no handle. Only directory queries can use the path here.
         return fileInfo.Context is null && fileNamePtr.Length > 0 && Directory.Exists(GetPath(fileNamePtr))
             ? GetAttr(fileNamePtr, out stat)

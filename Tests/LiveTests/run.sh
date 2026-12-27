@@ -84,6 +84,7 @@ for mode in $modes; do
     printf original > backing/file
     printf replacement > backing/replacement
     printf abcdef > backing/unlink
+    printf seed > backing/append
     printf M > backing/map
     truncate -s 4096 backing/map
     "$@" "$work/backing" "$work/mount" "$mode" > server.log 2>&1 &

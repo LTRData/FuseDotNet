@@ -23,6 +23,8 @@ int main(int argc, char **argv)
     assert(rename("backing/file", "backing/original") == 0);
     assert(rename("backing/replacement", "backing/file") == 0);
     assert(ftruncate(fd, 3) == 0);
+    struct stat attr;
+    assert(fstat(fd, &attr) == 0 && attr.st_size == 3);
     assert(length("backing/original") == 3);
     assert(length("backing/file") == 11);
     assert(close(fd) == 0);
@@ -31,11 +33,25 @@ int main(int argc, char **argv)
     assert(fd >= 0);
     assert(unlink("mount/unlink") == 0);
     assert(ftruncate(fd, 2) == 0);
+    assert(fstat(fd, &attr) == 0 && attr.st_size == 2);
     char bytes[8];
     assert(pread(fd, bytes, sizeof(bytes), 0) == 2);
     assert(memcmp(bytes, "ab", 2) == 0);
     assert(close(fd) == 0);
-    puts("PASS: ftruncate after replacement and unlink");
+    puts("PASS: ftruncate and fstat after replacement and unlink");
+
+    fd = open("mount/append", O_RDWR | O_APPEND);
+    assert(fd >= 0);
+    assert(write(fd, "A", 1) == 1);
+    int external = open("backing/append", O_RDWR | O_APPEND);
+    assert(external >= 0);
+    assert(write(external, "B", 1) == 1);
+    assert(write(fd, "C", 1) == 1);
+    assert(pread(external, bytes, sizeof(bytes), 0) == 7);
+    assert(memcmp(bytes, "seedABC", 7) == 0);
+    assert(close(external) == 0);
+    assert(close(fd) == 0);
+    puts("PASS: native append preserves an external writer's data");
 
     fd = open("mount/map", O_RDWR);
     assert(fd >= 0);

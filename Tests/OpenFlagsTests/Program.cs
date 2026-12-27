@@ -25,10 +25,10 @@ internal static class Program
             CheckMirror(root);
             CheckRename(root);
             CheckTruncate(root);
-#if NETCOREAPP
-            // Mono cannot wrap a native O_APPEND descriptor in a FileStream.
             CheckNativeAppend(root);
             CheckConcurrentAppend(root);
+#if NETSTANDARD2_1
+            CheckLargeAppend(root);
 #endif
             CheckWriteback(root);
             CheckTimestamps(root);
@@ -63,7 +63,7 @@ internal static class Program
             }
             else
             {
-                Throws<PlatformNotSupportedException>(() => bsdOnly[i](), "unsupported flag is not zero or another native bit");
+                _ = Throws<PlatformNotSupportedException>(() => bsdOnly[i](), "unsupported flag is not zero or another native bit");
             }
         }
         Equal((nuint)Marshal.SizeOf<PosixOpenFlags>(), Native.flags_size(), "native flag width");
@@ -122,7 +122,7 @@ internal static class Program
                 if (Native.SetOption(ref info, (uint)bit) == 0)
                 {
                     var copy = new FuseFileInfo();
-                    Throws<NotSupportedException>(() => copy.options = option, $"unsupported option {option}");
+                    _ = Throws<NotSupportedException>(() => copy.options = option, $"unsupported option {option}");
                     continue;
                 }
 
@@ -164,16 +164,21 @@ internal static class Program
         var info = Open(operations, "/file", PosixOpenFlags.Create | PosixOpenFlags.Write, create: true);
         Close(operations, ref info);
         Equal("seed", File.ReadAllText(path), "O_CREAT preserves contents");
-        Throws<IOException>(() => Open(operations, "/file", PosixOpenFlags.Create | PosixOpenFlags.CreateNew | PosixOpenFlags.Write, create: true), "exclusive create fails");
+        _ = Throws<IOException>(() => Open(operations, "/file", PosixOpenFlags.Create | PosixOpenFlags.CreateNew | PosixOpenFlags.Write, create: true), "exclusive create fails");
         Equal("seed", File.ReadAllText(path), "exclusive failure preserves contents");
         info = Open(operations, "/file", PosixOpenFlags.CreateNew | PosixOpenFlags.Write);
         Close(operations, ref info);
         Equal("seed", File.ReadAllText(path), "O_EXCL alone does not create or truncate");
 
-        // These failures occur in open() before a descriptor needs wrapping.
-        Throws<PosixException>(() => Open(operations, "/missing", PosixOpenFlags.Append | PosixOpenFlags.ReadWrite), "append without create fails for missing file");
+        var missing = Throws<PosixException>(
+            () => Open(operations, "/missing", PosixOpenFlags.Append | PosixOpenFlags.ReadWrite),
+            "append without create fails for missing file");
+        Equal(PosixResult.ENOENT, missing.NativeErrorCode, "missing append target");
         Equal(false, File.Exists(Path.Combine(root, "missing")), "append does not create implicitly");
-        Throws<PosixException>(() => Open(operations, "/file", PosixOpenFlags.Create | PosixOpenFlags.CreateNew | PosixOpenFlags.Append | PosixOpenFlags.Write, create: true), "exclusive append create fails");
+        var existing = Throws<PosixException>(
+            () => Open(operations, "/file", PosixOpenFlags.Create | PosixOpenFlags.CreateNew | PosixOpenFlags.Append | PosixOpenFlags.Write, create: true),
+            "exclusive append create fails");
+        Equal(PosixResult.EEXIST, existing.NativeErrorCode, "exclusive append target already exists");
         Equal("seed", File.ReadAllText(path), "exclusive append failure preserves contents");
 
         info = Open(operations, "/file", PosixOpenFlags.Truncate | PosixOpenFlags.Write);
@@ -210,20 +215,31 @@ internal static class Program
             var name = FuseHelper.SpanFromIntPtr((nint)ptr);
             try
             {
+                var atime = new DateTime(2001, 2, 3, 4, 5, 6, DateTimeKind.Utc);
+                var mtime = new DateTime(2002, 3, 4, 5, 6, 7, DateTimeKind.Utc);
+                File.SetLastAccessTimeUtc(path, atime);
+                File.SetLastWriteTimeUtc(path, mtime);
+                File.SetAttributes(path, FileAttributes.ReadOnly);
+                Equal(PosixResult.Success, operations.GetAttr(name, out var original), "path attributes");
                 File.Move(path, moved);
                 File.WriteAllText(path, "replacement");
+                Equal(PosixResult.Success, operations.GetAttr(name, out var stat, ref info), "attributes after replacement");
+                Equal(original.st_mode, stat.st_mode, "original read-only mode");
+                Equal(atime, stat.st_atim.ToDateTime().UtcDateTime, "original access time");
+                Equal(mtime, stat.st_mtim.ToDateTime().UtcDateTime, "original write time");
+                File.SetAttributes(moved, FileAttributes.Normal);
                 Equal(PosixResult.Success, operations.Truncate(name, 5, ref info), "truncate open file");
                 Equal("origi", File.ReadAllText(moved), "renamed file resized");
                 Equal("replacement", File.ReadAllText(path), "replacement untouched");
                 File.Delete(moved);
                 Equal(PosixResult.Success, operations.Truncate(default, 2, ref info), "truncate after unlink");
                 Equal("or", Read(operations, ref info), "open file still accessible");
-#if NET7_0_OR_GREATER
-                Equal(PosixResult.Success, operations.GetAttr(name, out var stat, ref info), "attributes after unlink");
+                Equal(PosixResult.Success, operations.GetAttr(name, out stat, ref info), "attributes after unlink");
                 Equal(2L, stat.st_size, "attributes of open file");
-#else
-                Equal(PosixResult.ENOTSUP, operations.GetAttr(name, out _, ref info), "unsupported handle attributes must not use the replacement path");
-#endif
+                Equal(FileAttributes.Normal.ToPosixFileMode(), stat.st_mode, "updated mode after unlink");
+                Write(operations, ref info, "abc", 2);
+                Equal(PosixResult.Success, operations.GetAttr(default, out stat, ref info), "attributes after buffered write without a path");
+                Equal(5L, stat.st_size, "open size includes buffered write");
             }
             finally
             {
@@ -237,7 +253,6 @@ internal static class Program
         }
     }
 
-#if NETCOREAPP
     private static void CheckNativeAppend(string root)
     {
         using var operations = new MirrorFsOperations(root);
@@ -303,6 +318,28 @@ internal static class Program
         Equal(512, lines.Length, "concurrent append keeps every record");
         Equal(256, lines.Count(line => line == new string('A', 63)), "first writer records intact");
         Equal(256, lines.Count(line => line == new string('B', 63)), "second writer records intact");
+    }
+
+#if NETSTANDARD2_1
+    private static void CheckLargeAppend(string root)
+    {
+        // Mono.Posix seek and truncate reject offsets above 4 GiB on i386.
+        const long size = (1L << 32) + 7;
+        using var operations = new MirrorFsOperations(root);
+        var info = Open(operations, "/large", PosixOpenFlags.Create | PosixOpenFlags.Append | PosixOpenFlags.ReadWrite, create: true);
+        try
+        {
+            File.Delete(Path.Join(root, "large"));
+            Equal(PosixResult.Success, operations.Truncate(default, size, ref info), "extend sparse file beyond 4 GiB");
+            Write(operations, ref info, "AB", 0);
+            Equal(PosixResult.Success, operations.GetAttr(default, out var stat, ref info), "unlinked append file attributes");
+            Equal(size + 2, stat.st_size, "64-bit append size");
+            Equal("AB", Read(operations, ref info, size), "read appended bytes beyond 4 GiB");
+        }
+        finally
+        {
+            Close(operations, ref info);
+        }
     }
 #endif
 
@@ -403,12 +440,12 @@ internal static class Program
         }
     }
 
-    private static unsafe string Read(MirrorFsOperations operations, ref FuseFileInfo info)
+    private static unsafe string Read(MirrorFsOperations operations, ref FuseFileInfo info, long position = 0)
     {
         var bytes = new byte[1024];
         fixed (byte* ptr = bytes)
         {
-            Equal(0, (int)operations.Read(default, new((nint)ptr, bytes.Length), 0, out var length, ref info), "read result");
+            Equal(0, (int)operations.Read(default, new((nint)ptr, bytes.Length), position, out var length, ref info), "read result");
             return Encoding.UTF8.GetString(bytes, 0, length);
         }
     }
@@ -419,10 +456,15 @@ internal static class Program
         Equal(true, info.Context is null, "release frees context");
     }
 
-    private static void Throws<T>(Action action, string message) where T : Exception
+    private static T Throws<T>(Action action, string message) where T : Exception
     {
         try { action(); }
-        catch (T) { Interlocked.Increment(ref assertions); return; }
+        catch (T ex)
+        {
+            _ = Interlocked.Increment(ref assertions);
+            return ex;
+        }
+
         throw new InvalidOperationException(message);
     }
 

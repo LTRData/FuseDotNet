@@ -2,8 +2,9 @@
 
 Each run mounts a test-only MirrorFs subclass in the foreground with a disposable backing
 directory. The C client replaces an open file from outside the mount and unlinks another
-through the mount. It verifies that each `ftruncate` affects the original open file, checks
-the data read through the unlinked handle and tests a shared mapping with `direct_io` set.
+through the mount. It verifies the size with `fstat` after each `ftruncate`, reads through
+the unlinked handle and tests a shared mapping with `direct_io` set. A separate append
+test interleaves writes through the mount with a write directly to the backing file.
 The script unmounts and removes its test data on exit. A failed unmount leaves the directory
 in place. Choose a writable, executable `TMPDIR` where the account can mount and unmount.
 
@@ -46,21 +47,16 @@ leave `MONO_I386_PATH` unset to use `mono` from `PATH`.
 ```sh
 export TEST_TARGET_FRAMEWORK=netstandard2.1 TEST_PUBLISH_DIR=Tests/Debug/mono/LiveTests
 dotnet publish Tests/LiveTests/FuseDotNet.LiveTests.csproj -c Debug -f "$TEST_TARGET_FRAMEWORK" \
-    -p:TargetFrameworks="$TEST_TARGET_FRAMEWORK" -o "$TEST_PUBLISH_DIR"
+    -p:TargetFrameworks="$TEST_TARGET_FRAMEWORK" -r linux-x86 --self-contained false \
+    -p:UseAppHost=false -o "$TEST_PUBLISH_DIR"
 export MONO_I386_PATH="$PWD/mono-i386" REQUIRE_I386_ON_X64=1 REQUIRE_DIRECT_IO_MMAP=1
 sh Tests/LiveTests/run.sh
 ```
 
 Debian 12 uses libfuse 3.14.0. Set `REQUIRE_DIRECT_IO_MMAP=0` there to allow the
 positive mapping check to skip when the capability is absent. Both jobs require
-handle-based truncation, reading after unlink and mapping rejection.
-
-The client uses `O_RDWR`. The Mono test subclass rejects `O_APPEND` because Mono cannot
-wrap MirrorFs's native append descriptor in a `FileStream`. When libfuse requests
-attributes after truncation, the subclass reads the size from the open stream and
-supplies the known mode of the writable regular files in this fixture. A pathname
-lookup could return the replacement file. These checks cover neither native append
-nor general handle-based metadata on Mono.
+native append, open-file attributes, truncation, reading after unlink and mapping
+rejection. The server uses MirrorFs's own append and attribute implementations.
 
 ### ARM32 on a 64-bit Linux host
 

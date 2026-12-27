@@ -24,6 +24,8 @@ FreeBSD-only flags such as `SharedLock`, `ExclusiveLock`, `Execute`, `TtyInit`, 
 
 MirrorFs uses a native O_APPEND descriptor and write() for append when writeback caching is disabled. This lets the backing filesystem select EOF atomically for each write, including when another handle or process grows the file. FileStream buffering is disabled on this descriptor because append writes bypass FileStream. With writeback caching enabled, MirrorFs uses the supplied offsets and allows the kernel's reads on originally write-only handles. As required by libfuse, writeback caching is only reliable when external changes to the backing files are excluded; the sample does not request that capability itself.
 
+On Mono, MirrorFs opens a `FileStream` first and uses `fcntl` to add `O_APPEND` to its existing status flags before sharing the stream. This keeps 64-bit seeks and truncation working on i386. The sample uses `fstat` on the same descriptor to retrieve open-file attributes even if the original path has been replaced or unlinked. See the [Mono publishing instructions](../BUILD.md#mono-library-checks).
+
 MirrorFs remains an illustrative filesystem with other unimplemented operations. This change does not add complete POSIX locking, permission or durability semantics to the sample.
 
 Run `sh Tests/OpenFlagsTests/run.sh` to check the platform values against native headers and exercise the sample's creation, truncation and append behavior.

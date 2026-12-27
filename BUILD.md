@@ -66,12 +66,13 @@ done
 
 ## Mono library checks
 
-Publish the two shim suites for `netstandard2.1` with the .NET SDK. Publishing copies the NuGet dependencies that Mono needs alongside each test assembly. The build host and the Mono test host can differ.
+Publish the two shim suites for `netstandard2.1` with the .NET SDK. Choose the runtime identifier for the Mono process, even when building on a different architecture. Use `linux-x86` for i386 or `linux-x64` for 64-bit x86. MirrorFs and the two suites that compile its code need this selection to include the managed and native files from [Mono.Posix.NETStandard](https://www.nuget.org/packages/Mono.Posix.NETStandard/1.0.0). FuseDotNet itself has no dependency on this package.
 
 ```sh
 for suite in CallbackTests OpenFlagsTests; do
     dotnet publish "Tests/$suite/FuseDotNet.$suite.csproj" -c Debug -f netstandard2.1 \
-        -p:TargetFrameworks=netstandard2.1 -o "Tests/Debug/mono/$suite"
+        -p:TargetFrameworks=netstandard2.1 -r linux-x86 --self-contained false \
+        -p:UseAppHost=false -o "Tests/Debug/mono/$suite"
 done
 ```
 
@@ -85,7 +86,15 @@ done
 
 CI sets `REQUIRE_I386_ON_X64=1` to verify that the callback tests and [live server](Tests/LiveTests/README.md#i386-mono-on-an-x64-linux-host) run as x86 processes with four-byte pointers on an x64 OS. The native `stat` and `statvfs` layouts must match the process. All three Mono suites exercise the library's `netstandard2.1` build. Release builds still compile and package `net48`.
 
-The [MirrorFs tests](Tests/OpenFlagsTests/README.md) run on Mono too, including writeback caching and timestamp updates. Successful native append opens and retrieval of open-file attributes require the .NET 10 or 11 test targets.
+The [MirrorFs tests](Tests/OpenFlagsTests/README.md) cover native append, open-file attributes, writeback caching and timestamp updates on Mono. The Mono run also requires a temporary filesystem that supports sparse files larger than 4 GiB.
+
+To publish and run the sample itself on i386, use
+
+```sh
+dotnet publish MirrorFs/MirrorFs.csproj -c Debug -f netstandard2.1 -r linux-x86 \
+    --self-contained false -p:UseAppHost=false -o Debug/mono/MirrorFs
+mono Debug/mono/MirrorFs/MirrorFs.dll /path/to/source -f -s /path/to/mountpoint
+```
 
 ## Packages
 

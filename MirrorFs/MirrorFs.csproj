@@ -9,6 +9,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="Mono.Posix.NETStandard" Version="1.0.0" Condition="'$(TargetFramework)' == 'netstandard2.1'" />
     <ProjectReference Include="..\FuseDotNet\FuseDotNet.csproj" />
   </ItemGroup>
 
