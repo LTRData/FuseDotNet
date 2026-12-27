@@ -71,6 +71,18 @@ public struct FuseFileInfo
     private readonly uint padding2;
     private readonly uint padding3;
 
+    internal FuseFileInfo(PosixOpenFlags flags, uint options, long handle, ulong owner, uint events)
+    {
+        this.flags = flags;
+        nativeOptions = options;
+        fh = handle;
+        lock_owner = owner;
+        poll_events = events;
+    }
+
+    internal readonly uint RawOptions => nativeOptions;
+    internal readonly long RawHandle => fh;
+
     /// <summary>Per-file options. Unrecognized native bits are left untouched.</summary>
     /// <exception cref="NotSupportedException">The loaded libfuse does not support a requested option.</exception>
     public FuseFileInfoOptions options

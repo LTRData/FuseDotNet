@@ -63,7 +63,12 @@ internal static class Program
         string[] fields = ["flags", "fh", "lock_owner", "poll_events"];
         for (var i = 0; i < fields.Length; i++)
         {
-            Equal(Native.file_info_offset((uint)i), (nuint)Marshal.OffsetOf<FuseFileInfo>(fields[i]), fields[i]);
+            var offset = (nuint)Marshal.OffsetOf<FuseFileInfo>(fields[i]);
+            if (i > 0 && Native.FileInfoSize() == 32)
+            {
+                offset -= 4; // Pre-3.17 i386 omits padding3. The proxy adapts this compact prefix.
+            }
+            Equal(Native.file_info_offset((uint)i), offset, fields[i]);
         }
         var info = new FuseFileInfo();
         info.options = FuseFileInfoOptions.direct_io;
@@ -109,7 +114,7 @@ internal static class Program
                 var option = (FuseFileInfoOptions)(1u << bit);
                 if (Native.SetOption(ref info, (uint)bit) == 0)
                 {
-                    var copy = info;
+                    var copy = new FuseFileInfo();
                     Throws<NotSupportedException>(() => copy.options = option, $"unsupported option {option}");
                     continue;
                 }

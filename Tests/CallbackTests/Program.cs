@@ -47,7 +47,37 @@ internal static class Program
         CheckInit(new TestOperations());
         CheckUTime();
         CheckFileInfoDispatch();
+        CheckCompactLayout();
         Console.WriteLine($"PASS: {assertions} callback and native-layout assertions");
+    }
+
+    private static unsafe void CheckCompactLayout()
+    {
+        // Model the pre-3.17 i386 ABI on every host and guard the end at byte 32.
+        var raw = stackalloc uint[9] { 2, 0, 0xDEADBEEF, 0, 0, 123, 0, 456, 0x12345678 };
+        var context = new object();
+        FuseFileInfo scratch;
+        using (var view = new FileInfoView((nint)raw, &scratch, useCompactLayout: true))
+        {
+            Equal(2, (int)view.Pointer->flags, "compact flags");
+            Equal(456u, view.Pointer->poll_events, "compact events");
+            Equal(123UL, view.Pointer->lock_owner, "compact owner");
+            view.Pointer->lock_owner = 42;
+            view.Pointer->options = FuseFileInfoOptions.direct_io;
+            view.Pointer->Context = context;
+        }
+
+        using (var view = new FileInfoView((nint)raw, &scratch, useCompactLayout: true))
+        {
+            Equal(context, view.Pointer->Context, "compact handle survives callback");
+            view.Pointer->Context = null;
+        }
+
+        Equal(2u, raw[1], "compact options");
+        Equal(0xDEADBEEFu, raw[2], "compact padding");
+        Equal(0u, raw[3] | raw[4], "compact handle freed");
+        Equal(42u, raw[5], "compact lock owner write-back");
+        Equal(0x12345678u, raw[8], "compact tail guard");
     }
 
     private static unsafe void CheckFileInfoDispatch()
@@ -63,13 +93,17 @@ internal static class Program
             utimens = proxy.utimens
         };
         var info = new FuseFileInfo { Context = operations };
+        var handleOffset = FuseFileInfo.Layout.Compact ? 12 : 16;
+        var raw = stackalloc byte[64];
+        new Span<byte>(raw, 64).Clear();
+        Marshal.WriteInt64((nint)raw, handleOffset, info.RawHandle);
         try
         {
             string[] names = ["GetAttr", "ChMod", "ChOwn", "Truncate", "UTime"];
             var calls = 0;
             for (var index = 0; index < names.Length; index++)
             {
-                foreach (var pointer in new nint[] { 0, (nint)(&info) })
+                foreach (var pointer in new nint[] { 0, (nint)raw })
                 {
                     foreach (var fail in new[] { false, true })
                     {
@@ -81,8 +115,8 @@ internal static class Program
                         Equal(names[index], operations.LastOperation, "correct operation");
                         Equal(pointer != 0, operations.SawFileInfo, "correct overload");
                         Equal(omitPath ? "" : "/file", operations.LastPath, "optional path");
-                        Equal(pointer == 0 ? 0UL : (ulong)calls, info.lock_owner, "native write-back");
-                        info.lock_owner = 0;
+                        Equal(pointer == 0 ? 0L : calls, Marshal.ReadInt64((nint)raw, handleOffset + 8), "native write-back");
+                        Marshal.WriteInt64((nint)raw, handleOffset + 8, 0);
                     }
                 }
             }
@@ -90,13 +124,13 @@ internal static class Program
             operations.ThrowOnMetadata = false;
             for (var i = 0; i < 100; i++)
             {
-                _ = proxy.truncate(0, 0x100000002, (nint)(&info));
+                _ = proxy.truncate(0, 0x100000002, (nint)raw);
             }
 
             var before = GC.GetAllocatedBytesForCurrentThread();
             for (var i = 0; i < 1000; i++)
             {
-                _ = proxy.truncate(0, 0x100000002, (nint)(&info));
+                _ = proxy.truncate(0, 0x100000002, (nint)raw);
             }
             Equal(0L, GC.GetAllocatedBytesForCurrentThread() - before, "allocation-free handle dispatch");
         }
