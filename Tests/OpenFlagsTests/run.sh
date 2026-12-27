@@ -22,6 +22,8 @@ export LD_LIBRARY_PATH="$native_dir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 if [ "$target_framework" = net48 ]; then
     # The i386 container runs the assembly built by the x64 SDK.
     mono Tests/Debug/net48/FuseDotNet.OpenFlagsTests.exe
+elif [ -n "${TEST_PUBLISH_DIR:-}" ]; then
+    "$TEST_PUBLISH_DIR/FuseDotNet.OpenFlagsTests"
 else
     "${DOTNET:-dotnet}" run --project Tests/OpenFlagsTests/FuseDotNet.OpenFlagsTests.csproj \
         -c Debug -f "$target_framework" -p:TargetFrameworks="$target_framework"

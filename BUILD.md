@@ -32,11 +32,37 @@ The [platform workflow](.github/workflows/platform-tests.yml) adds the following
 
 - Ubuntu 26.04 x64 and ARM64 run both shim suites and the [Linux live tests](Tests/LiveTests/README.md) on .NET 10 and 11. Live tests check open files after replacement and unlink, direct I/O and shared mappings. CI sets `REQUIRE_DIRECT_IO_MMAP=1` so both mapping modes must run.
 - Linux x64 runs both shim suites against pinned libfuse releases from 3.10.5 through 3.18.2. The matrix covers the bitfield change between 3.14.0 and 3.14.1 and the file handle alignment change in 3.17.
-- Each release also supplies the headers for [compile-time layout checks](Tests/CallbackTests/layout32.c) using Linux i386 and ARM32 cross-compilers. ARM32 managed execution still requires separate testing.
+- Each release also supplies the headers for [compile-time layout checks](Tests/CallbackTests/layout32.c) using Linux i386 and ARM32 cross-compilers.
+- Debian 12 and 13 armhf containers run both [ARM32 suites](#arm32-runtime-checks) on .NET 10 and 11. The jobs cover both timestamp layouts and include the MirrorFs regression checks.
 - Debian 12 and 13 i386 containers run the [Mono library checks](#mono-library-checks) on x64 hosts. Their libfuse packages exercise both the compact and padded file information layouts.
 - A FreeBSD 15 amd64 VM runs both shim suites and the [FreeBSD live mount test](Tests/LiveTests/README.md#freebsd) on .NET 10. Install `dotnet`, `fusefs-libs3` and `pkgconf` from the latest package branch. Only the live test needs the `fusefs` kernel module and mount permissions.
 
 For live tests, use a disposable backing directory and mount point with appropriate FUSE permissions; MirrorFs can modify backing data. Unmount before releasing resources. Test concurrency where relevant and record host OS, architecture, native libfuse version and runtime. A native shim pass is not live filesystem qualification.
+
+## ARM32 runtime checks
+
+The ARM64 runner publishes self-contained `linux-arm` executables for each suite. It checks whether an ARMv7 container can execute and enables QEMU only if needed. The test scripts compile the native shims inside the container with the time ABI of its libfuse package. Debian 12 uses 32-bit time and [Debian 13 uses 64-bit time](https://www.debian.org/releases/trixie/release-notes/whats-new.en.html). Both use 64-bit file offsets.
+
+To reproduce a run, publish with the SDK on the build host. For example, for .NET 10 use
+
+```sh
+for suite in CallbackTests OpenFlagsTests; do
+    dotnet publish "Tests/$suite/FuseDotNet.$suite.csproj" -c Debug -f net10.0 \
+        -p:TargetFrameworks=net10.0 -r linux-arm --self-contained -o "Tests/Debug/arm/net10.0/$suite"
+done
+```
+
+Copy `Tests` including the published directories to the ARM32 environment. Install the native development and runtime dependencies listed in the [workflow](.github/workflows/platform-tests.yml). Set `ARM32_TIME_BITS` to `32` on Debian 12 or `64` on Debian 13. The callback suite checks the process architecture, pointer width and native time layout before invoking callbacks.
+
+```sh
+export ARM32_TIME_BITS=32
+export FUSE_CFLAGS="$(pkg-config --cflags fuse3) -U_TIME_BITS -D_TIME_BITS=$ARM32_TIME_BITS"
+for suite in CallbackTests OpenFlagsTests; do
+    TEST_PUBLISH_DIR="Tests/Debug/arm/net10.0/$suite" sh "Tests/$suite/run.sh"
+done
+```
+
+`ARM32_TIME_BITS` is a test assertion. The library independently determines the layout from the inode offset used by the loaded libfuse. No runtime configuration or live mount is needed for these checks.
 
 ## Mono library checks
 

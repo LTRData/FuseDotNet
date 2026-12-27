@@ -152,6 +152,73 @@ jobs:
               sh Tests/OpenFlagsTests/run.sh
             '
 
+  arm32:
+    name: ARM32 .NET (Debian ${{ matrix.debian }}, time${{ matrix.time_bits }})
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - debian: bookworm
+            time_bits: 32
+            libraries: libicu72 libssl3
+          - debian: trixie
+            time_bits: 64
+            libraries: libicu76 libssl3t64
+    env:
+      IMAGE: debian:${{ matrix.debian }}-slim
+      ARM32_TIME_BITS: ${{ matrix.time_bits }}
+      RUNTIME_LIBRARIES: ${{ matrix.libraries }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6.0.0
+        with:
+          dotnet-version: 11.0.x
+      - name: Publish self-contained ARM32 tests using the ARM64 SDK
+        run: |
+          for framework in net10.0 net11.0; do
+            for suite in CallbackTests OpenFlagsTests; do
+              dotnet publish "Tests/$suite/FuseDotNet.$suite.csproj" -c Debug -f "$framework" \
+                -p:TargetFrameworks="$framework" -r linux-arm --self-contained \
+                -o "Tests/Debug/arm/$framework/$suite"
+            done
+          done
+      - name: Check for ARMv7 execution and enable QEMU if needed
+        run: |
+          docker pull --platform linux/arm/v7 "$IMAGE"
+          if docker run --rm --platform linux/arm/v7 "$IMAGE" /bin/true; then
+            echo "Runner already supports ARMv7 execution"
+          else
+            echo "Enabling QEMU for ARMv7 execution"
+            sudo apt-get update
+            sudo apt-get install -y qemu-user-static
+            # Ubuntu ships the ARM rule disabled on ARM64 hosts.
+            sudo /usr/lib/systemd/systemd-binfmt /usr/share/doc/qemu-user-static/qemu-arm.conf
+            docker run --rm --platform linux/arm/v7 "$IMAGE" /bin/true
+          fi
+      - name: Compile armhf shims and run callback and MirrorFs tests
+        run: |
+          docker run --rm --platform linux/arm/v7 -v "$GITHUB_WORKSPACE/Tests:/src/Tests:ro" -w /work \
+            -e ARM32_TIME_BITS -e RUNTIME_LIBRARIES "$IMAGE" sh -eu -c '
+              test "$(dpkg --print-architecture)" = armhf
+              apt-get update
+              apt-get install -y --no-install-recommends gcc libc6-dev pkg-config fuse3 libfuse3-dev \
+                libstdc++6 zlib1g libgssapi-krb5-2 $RUNTIME_LIBRARIES
+              pkg-config --modversion fuse3
+              # Match the time ABI of the distribution libfuse package.
+              export FUSE_CFLAGS="$(pkg-config --cflags fuse3) -U_TIME_BITS -D_TIME_BITS=$ARM32_TIME_BITS"
+              cp -R /src/Tests .
+              for framework in net10.0 net11.0; do
+                for suite in CallbackTests OpenFlagsTests; do
+                  echo "Running $suite on $framework"
+                  TEST_PUBLISH_DIR="Tests/Debug/arm/$framework/$suite" sh "Tests/$suite/run.sh"
+                done
+              done
+            '
+
   freebsd:
     name: FreeBSD 15 x64 shims and live mount (.NET 10)
     runs-on: ubuntu-24.04
