@@ -74,8 +74,9 @@ public PosixResult GetAttr(ReadOnlyNativeMemory<byte> path, out FuseFileStat sta
 ```
 
 For writable files see [MirrorFs](../MirrorFs/MirrorFsOperations.cs). Its handle-based
-Truncate resizes the stream under the same lock as Read and Write. An invalid handle
-returns EBADF. The proxy never retries an error through the other overload.
+`Truncate` resizes the original file through its descriptor, even after unlink.
+`Read` and `Write` use explicit offsets for ordinary I/O. An invalid handle
+returns `EBADF`. The proxy never retries an error through the other overload.
 
 ## Timestamps and ARM32 file sizes
 
