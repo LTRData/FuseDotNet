@@ -31,9 +31,10 @@ changes to the default MirrorFs configuration.
 
 ### i386 Mono on an x64 Linux host
 
-The [i386 jobs](../../.github/workflows/platform-tests.yml) publish the live server for
-`netstandard2.1`. Each Debian container exports its Mono runtime, the `netstandard.dll`
-facade from `mono-devel`, the i386 loader and libfuse. The regular runner account starts
+The [i386 jobs](../../.github/workflows/platform-tests.yml) publish the live server and
+[both shim suites](../../BUILD.md#mono-library-checks) for `netstandard2.1`. The shims and
+live server share the `netstandard.dll` facade from `mono-devel`. Each Debian container
+exports its Mono runtime, the i386 loader and libfuse. The regular runner account starts
 the 32-bit server on the host. The host provides `fusermount3` and the same x64 C client
 used for native tests. Set `REQUIRE_I386_ON_X64=1` to check the OS, process architecture,
 four-byte pointers and 96-byte `stat` before mounting.
@@ -43,7 +44,7 @@ To reproduce the Debian 13 run, use the workflow's export step to populate
 leave `MONO_I386_PATH` unset to use `mono` from `PATH`.
 
 ```sh
-export TEST_TARGET_FRAMEWORK=netstandard2.1 TEST_PUBLISH_DIR=Tests/Debug/live-mono
+export TEST_TARGET_FRAMEWORK=netstandard2.1 TEST_PUBLISH_DIR=Tests/Debug/mono/LiveTests
 dotnet publish Tests/LiveTests/FuseDotNet.LiveTests.csproj -c Debug -f "$TEST_TARGET_FRAMEWORK" \
     -p:TargetFrameworks="$TEST_TARGET_FRAMEWORK" -o "$TEST_PUBLISH_DIR"
 export MONO_I386_PATH="$PWD/mono-i386" REQUIRE_I386_ON_X64=1 REQUIRE_DIRECT_IO_MMAP=1

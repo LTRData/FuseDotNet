@@ -131,6 +131,7 @@ jobs:
             require_mmap: '1'
     env:
       REQUIRE_I386_ON_X64: '1'
+      TEST_TARGET_FRAMEWORK: netstandard2.1
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -138,13 +139,12 @@ jobs:
       - uses: actions/setup-dotnet@v6.0.0
         with:
           dotnet-version: 11.0.x
-      - name: Build net48 library tests and publish the netstandard2.1 live server
+      - name: Publish all three netstandard2.1 test suites for Mono
         run: |
-          for suite in CallbackTests OpenFlagsTests; do
-            dotnet build "Tests/$suite/FuseDotNet.$suite.csproj" -c Debug -f net48 -p:TargetFrameworks=net48
+          for suite in CallbackTests OpenFlagsTests LiveTests; do
+            dotnet publish "Tests/$suite/FuseDotNet.$suite.csproj" -c Debug -f "$TEST_TARGET_FRAMEWORK" \
+              -p:TargetFrameworks="$TEST_TARGET_FRAMEWORK" -o "Tests/Debug/mono/$suite"
           done
-          dotnet publish Tests/LiveTests/FuseDotNet.LiveTests.csproj -c Debug -f netstandard2.1 \
-            -p:TargetFrameworks=netstandard2.1 -o "$RUNNER_TEMP/live-mono"
       - name: Prepare host FUSE
         run: |
           sudo apt-get update
@@ -153,11 +153,11 @@ jobs:
           fusermount3 --version
           id -un
           test -c /dev/fuse && test -r /dev/fuse && test -w /dev/fuse
-      - name: Run i386 shims and export the Debian Mono runtime
+      - name: Export the Debian Mono runtime and run the i386 shims
         run: |
           mkdir "$RUNNER_TEMP/mono-i386"
           docker run --rm -i --platform linux/386 -v "$GITHUB_WORKSPACE/Tests:/src/Tests:ro" -w /work \
-            -v "$RUNNER_TEMP/mono-i386:/mono" -e TEST_TARGET_FRAMEWORK=net48 -e REQUIRE_I386_ON_X64 \
+            -v "$RUNNER_TEMP/mono-i386:/mono" -e TEST_TARGET_FRAMEWORK -e REQUIRE_I386_ON_X64 \
             debian:${{ matrix.debian }}-slim sh -eu <<'DEBIAN'
           test "$(dpkg --print-architecture)" = i386
           apt-get update
@@ -165,9 +165,6 @@ jobs:
             mono-runtime libmono-system-core4.0-cil libmono-system-numerics4.0-cil
           mono --version
           pkg-config --modversion fuse3
-          cp -R /src/Tests .
-          sh Tests/CallbackTests/run.sh
-          sh Tests/OpenFlagsTests/run.sh
 
           # Export a private runtime for the unprivileged server on the x64 host.
           mkdir -p /mono/bin /mono/etc/mono /mono/lib/mono/4.5/Facades
@@ -180,19 +177,27 @@ jobs:
           cp -L /usr/lib/mono/4.5/*.dll /mono/lib/mono/4.5/
           # Resolve Mono's native helpers through the private loader's library path.
           sed 's|\$mono_libdir/||g' /etc/mono/config > /mono/etc/mono/config
-          # Only the .NET Standard facade is needed from the development package.
+          # Share the .NET Standard facade between the container and the host server.
           install -d -m 700 -o _apt /var/tmp/mono-facade
-          cd /var/tmp/mono-facade
-          apt-get download mono-devel
-          dpkg-deb --fsys-tarfile mono-devel*.deb | tar -xOf - ./usr/lib/mono/4.5/Facades/netstandard.dll \
-            > /mono/lib/mono/4.5/Facades/netstandard.dll
+          export MONO_PATH=/mono/lib/mono/4.5/Facades
+          (
+            cd /var/tmp/mono-facade
+            apt-get download mono-devel
+            dpkg-deb --fsys-tarfile mono-devel*.deb | tar -xOf - ./usr/lib/mono/4.5/Facades/netstandard.dll \
+              > "$MONO_PATH/netstandard.dll"
+          )
+
+          cp -R /src/Tests .
+          for suite in CallbackTests OpenFlagsTests; do
+            TEST_PUBLISH_DIR="Tests/Debug/mono/$suite" sh "Tests/$suite/run.sh"
+          done
           DEBIAN
       - name: Run unprivileged i386 Mono live mounts with the host client
         env:
           REQUIRE_DIRECT_IO_MMAP: ${{ matrix.require_mmap }}
         run: |
           export TMPDIR="$HOME" MONO_I386_PATH="$RUNNER_TEMP/mono-i386"
-          TEST_TARGET_FRAMEWORK=netstandard2.1 TEST_PUBLISH_DIR="$RUNNER_TEMP/live-mono" sh Tests/LiveTests/run.sh
+          TEST_PUBLISH_DIR=Tests/Debug/mono/LiveTests sh Tests/LiveTests/run.sh
 
   arm32:
     name: ARM32 .NET (Debian ${{ matrix.debian }}, time${{ matrix.time_bits }})

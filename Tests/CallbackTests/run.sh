@@ -12,9 +12,8 @@ cc -Wall -Wextra -Werror -D_FILE_OFFSET_BITS=64 -fPIC -shared \
     Tests/CallbackTests/native.c -o "$native_dir/libcallback_tests.so"
 target_framework=${TEST_TARGET_FRAMEWORK:-net10.0}
 export LD_LIBRARY_PATH="$native_dir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-if [ "$target_framework" = net48 ]; then
-    # The i386 container runs the assembly built by the x64 SDK.
-    mono Tests/Debug/net48/FuseDotNet.CallbackTests.exe
+if [ "$target_framework" = netstandard2.1 ]; then
+    mono "${TEST_PUBLISH_DIR:?Set TEST_PUBLISH_DIR to the published Mono test directory}/FuseDotNet.CallbackTests.dll"
 elif [ -n "${TEST_PUBLISH_DIR:-}" ]; then
     "$TEST_PUBLISH_DIR/FuseDotNet.CallbackTests"
 else

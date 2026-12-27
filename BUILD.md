@@ -66,22 +66,24 @@ done
 
 ## Mono library checks
 
-Build the two `net48` executables with the .NET SDK. The build host and the Mono test host can differ.
+Publish the two shim suites for `netstandard2.1` with the .NET SDK. Publishing copies the NuGet dependencies that Mono needs alongside each test assembly. The build host and the Mono test host can differ.
 
 ```sh
 for suite in CallbackTests OpenFlagsTests; do
-    dotnet build "Tests/$suite/FuseDotNet.$suite.csproj" -c Debug -f net48 -p:TargetFrameworks=net48
+    dotnet publish "Tests/$suite/FuseDotNet.$suite.csproj" -c Debug -f netstandard2.1 \
+        -p:TargetFrameworks=netstandard2.1 -o "Tests/Debug/mono/$suite"
 done
 ```
 
-Run the following commands with Mono, a C compiler, pkg-config and libfuse 3 development files for the same process architecture. If using a separate test host, copy the `Tests` directory including `Tests/Debug/net48`. The scripts compile the native shims and run the prebuilt executables.
+On the test host, provide Mono with the `netstandard.dll` facade, a C compiler, pkg-config and libfuse 3 development files for the same process architecture. On Debian the facade comes from `mono-devel`. If using a separate host, copy the `Tests` directory including `Tests/Debug/mono`. The scripts compile the native shims and run the published DLLs under Mono.
 
 ```sh
-TEST_TARGET_FRAMEWORK=net48 sh Tests/CallbackTests/run.sh
-TEST_TARGET_FRAMEWORK=net48 sh Tests/OpenFlagsTests/run.sh
+for suite in CallbackTests OpenFlagsTests; do
+    TEST_TARGET_FRAMEWORK=netstandard2.1 TEST_PUBLISH_DIR="Tests/Debug/mono/$suite" sh "Tests/$suite/run.sh"
+done
 ```
 
-CI sets `REQUIRE_I386_ON_X64=1` to verify that the callback tests and live server run as x86 processes with four-byte pointers on an x64 OS. The native `stat` and `statvfs` layouts must match the process. The [Mono live server](Tests/LiveTests/README.md#i386-mono-on-an-x64-linux-host) targets `netstandard2.1` and supplies handle attributes for its test files. The full MirrorFs open flags tests, including native append, run on .NET 10 and 11.
+CI sets `REQUIRE_I386_ON_X64=1` to verify that the callback tests and [live server](Tests/LiveTests/README.md#i386-mono-on-an-x64-linux-host) run as x86 processes with four-byte pointers on an x64 OS. The native `stat` and `statvfs` layouts must match the process. All three Mono suites exercise the library's `netstandard2.1` build. Release builds still compile and package `net48`. The full MirrorFs open flags tests, including native append, run on .NET 10 and 11.
 
 ## Packages
 
