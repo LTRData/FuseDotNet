@@ -17,7 +17,7 @@ dotnet build MirrorFs/MirrorFs.csproj -c Debug
 
 MirrorFs uses native file descriptors on all target frameworks. On Linux it uses [`statx`](https://man7.org/linux/man-pages/man2/statx.2.html) for path and handle attributes (Linux 4.11, glibc 2.28). On 32-bit Linux it uses large-file functions and the time64 timestamp setters introduced in glibc 2.34. Older glibc versions can set timestamps within the time32 range. FreeBSD x64 uses `stat` and `fstat`. On either system a mounted lookup needs a time64 libfuse to return dates beyond 2038. A time32 mount reports `EOVERFLOW`.
 
-The [MirrorFs tests](Tests/OpenFlagsTests/README.md) need a temporary filesystem supporting sparse files larger than 4 GiB and nanosecond timestamps through 2100. The i386 and ARM32 fixtures require libc headers with `_TIME_BITS=64` support.
+The [MirrorFs tests](Tests/OpenFlagsTests/README.md) need a temporary filesystem supporting sparse files larger than 4 GiB and nanosecond timestamps through 2100. On 32-bit Linux with older glibc, the test fixture needs kernel headers and a kernel supporting `utimensat_time64` to prepare future-dated files.
 
 ## Native callback regression checks
 
@@ -38,7 +38,7 @@ The [platform workflow](.github/workflows/platform-tests.yml) adds the following
 - Linux x64 runs both shim suites against pinned libfuse releases from 3.10.5 through 3.18.2. The matrix covers the bitfield change between 3.14.0 and 3.14.1 and the file handle alignment change in 3.17.
 - Each release also supplies the headers for [compile-time layout checks](Tests/CallbackTests/layout32.c) using Linux i386 and ARM32 cross-compilers.
 - Debian 12 and 13 armhf containers run both [ARM32 suites](#arm32-runtime-checks) on .NET 10 and 11. The jobs also run [ARM32 live mounts](Tests/LiveTests/README.md#arm32-on-a-64-bit-linux-host) with the host's mount helper and C client.
-- Debian 12 and 13 i386 containers run the [Mono library checks](#mono-library-checks) and supply the runtime for [i386 live mounts](Tests/LiveTests/README.md#i386-mono-on-an-x64-linux-host) on x64 hosts. Each release runs with its packaged time32 libfuse and a private time64 build of libfuse 3.17.2. The packages also exercise both the compact and padded file information layouts.
+- Debian 11, 12 and 13 i386 containers run the [Mono library checks](#mono-library-checks) and supply the runtime for [i386 live mounts](Tests/LiveTests/README.md#i386-mono-on-an-x64-linux-host) on x64 hosts. All three use their packaged time32 libfuse. Debian 12 and 13 also run with a private time64 build of libfuse 3.17.2. The packages exercise both the compact and padded file information layouts.
 - A FreeBSD 15 amd64 VM runs both shim suites and the [FreeBSD live mount test](Tests/LiveTests/README.md#freebsd) on .NET 10. Install `dotnet`, `fusefs-libs3` and `pkgconf` from the latest package branch. Only the live test needs the `fusefs` kernel module and mount permissions.
 
 For live tests, use a disposable backing directory and mount point with appropriate FUSE permissions; MirrorFs can modify backing data. Unmount before releasing resources. Test concurrency where relevant and record host OS, architecture, native libfuse version and runtime. A native shim pass is not live filesystem qualification.
@@ -90,7 +90,9 @@ done
 
 CI sets `REQUIRE_I386_ON_X64=1` to verify that the callback tests and [live server](Tests/LiveTests/README.md#i386-mono-on-an-x64-linux-host) run as x86 processes with four-byte pointers on an x64 OS. The native `stat` and `statvfs` layouts must match the process. All three Mono suites exercise the library's `netstandard2.1` build. Release builds still compile and package `net48`.
 
-For i386, set `I386_TIME_BITS=32` or `64` to check the expected ABI in tests. FuseDotNet detects the loaded library's layout independently. The [platform workflow](.github/workflows/platform-tests.yml) builds its private i386 libfuse with `-D_FILE_OFFSET_BITS=64 -D_TIME_BITS=64`. To test that build locally, use the same defines when compiling the shims, point `FUSE_CFLAGS` at its source and generated headers and set `LD_LIBRARY_PATH` to its library directory. Both shim scripts already define `_FILE_OFFSET_BITS=64`.
+The Debian 11 job uses the [Debian archive](https://www.debian.org/distrib/archive) and sets `REQUIRE_LEGACY_GLIBC=1` to verify that the MirrorFs tests exercise glibc 2.31's time32-only timestamp setters. Debian 12 and 13 provide time64 setters even with a time32 libfuse.
+
+For i386, set `I386_TIME_BITS=32` or `64` to check the expected libfuse ABI in tests. FuseDotNet detects the loaded library's layout independently. The [platform workflow](.github/workflows/platform-tests.yml) builds its private i386 libfuse with `-D_FILE_OFFSET_BITS=64 -D_TIME_BITS=64`. To test that build locally, use the same defines when compiling the shims, point `FUSE_CFLAGS` at its source and generated headers and set `LD_LIBRARY_PATH` to its library directory. Both shim scripts already define `_FILE_OFFSET_BITS=64`.
 
 To publish and run the sample itself on i386, use
 

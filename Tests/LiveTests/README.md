@@ -65,8 +65,8 @@ export MONO_I386_PATH="$PWD/mono-i386" REQUIRE_I386_ON_X64=1 REQUIRE_DIRECT_IO_M
 sh Tests/LiveTests/run.sh
 ```
 
-Debian 12 ships libfuse 3.14.0. Set `REQUIRE_DIRECT_IO_MMAP=0` for that package to
-allow the positive mapping check to skip when the capability is absent. Both
+Debian 11 ships libfuse 3.10.3 and Debian 12 ships 3.14.0. Set `REQUIRE_DIRECT_IO_MMAP=0`
+for these packages to allow the positive mapping check to skip when the capability is absent. Both
 [private time64 builds](../../BUILD.md#mono-library-checks) and Debian 13's
 package require both mapping modes.
 

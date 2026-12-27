@@ -124,14 +124,17 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # libfuse 3.14.0 has compact file info and cannot negotiate shared direct I/O mappings.
+          # libfuse 3.10.3 and 3.14.0 cannot negotiate shared direct I/O mappings.
+          - debian: bullseye
+            time_bits: 32
+            require_mmap: '0'
           - debian: bookworm
             time_bits: 32
             require_mmap: '0'
           - debian: trixie
             time_bits: 32
             require_mmap: '1'
-          # Both distributions ship time32 on i386. Exercise time64 separately.
+          # Debian 12 and 13 also support a private time64 build on i386.
           - debian: bookworm
             time_bits: 64
             require_mmap: '1'
@@ -179,6 +182,14 @@ jobs:
             -e TEST_TARGET_FRAMEWORK -e REQUIRE_I386_ON_X64 -e I386_TIME_BITS \
             debian:${{ matrix.debian }}-slim sh -eu <<'DEBIAN'
           test "$(dpkg --print-architecture)" = i386
+          getconf GNU_LIBC_VERSION
+          . /etc/os-release
+          if [ "$VERSION_CODENAME" = bullseye ]; then
+            # Debian 11's security packages have moved to the signed archive.
+            printf '%s\n' 'deb http://archive.debian.org/debian bullseye main' \
+              'deb http://archive.debian.org/debian-security bullseye-security main' >/etc/apt/sources.list
+            export REQUIRE_LEGACY_GLIBC=1
+          fi
           apt-get update
           apt-get install -y --no-install-recommends gcc libc6-dev pkg-config \
             mono-runtime libmono-system-core4.0-cil libmono-system-numerics4.0-cil
