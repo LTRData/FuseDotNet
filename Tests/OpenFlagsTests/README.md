@@ -8,7 +8,9 @@ sh Tests/OpenFlagsTests/run.sh
 
 The native shim obtains open-flag values and file-info offsets from the installed headers, and writes native flag bits into the managed file-info structure. Checks cover all exposed platform flags, unknown bits, unsupported BSD-only flags on Linux, creation/truncation combinations and the intentional removal of `DirSync`.
 
-MirrorFs checks use disposable backing files and its real callbacks. They cover read/write append, missing files without O_CREAT, explicit/exclusive creation, truncation, external file growth, concurrent writes through separate append handles, release cleanup and the distinct writeback-cache behavior.
+The C helper also sets named bitfields individually. Tests compare the resulting native bytes with managed option writes, checking adjacent fields, padding, unknown bits and tail guards. Select matching headers and the runtime library with `FUSE_CFLAGS` and `LD_LIBRARY_PATH`.
+
+MirrorFs checks use disposable backing files and its real callbacks. They cover unsupported rename flags, truncation after replacement or unlink, invalid handles, read/write append, missing files without O_CREAT, explicit/exclusive creation, truncation, external file growth, concurrent writes through separate append handles, release cleanup and the distinct writeback-cache behavior.
 
 Timestamp checks use native `UTIME_NOW` and `UTIME_OMIT` values and exercise every combination of current, omitted and explicit access/modification times. They verify that omitted timestamps remain unchanged and that a request setting both timestamps to now uses one current-time value.
 

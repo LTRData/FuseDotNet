@@ -10,7 +10,7 @@ For ordinary bugs include the affected version, environment, minimal reproductio
 
 Keep PRs focused and separate unrelated refactoring. Explain why the change is needed, how it fits existing abstractions, and any compatibility impact. Include relevant regression tests and update documentation for changed behavior.
 
-For callback changes, identify the native FUSE API/version, OS/architecture, ownership and result semantics. Include native shim regressions where relevant; separate mounted verification from ABI checks. Explain effects on existing implementations and optional interfaces. Test concurrent behavior and failure cleanup where applicable.
+For callback changes, identify the native FUSE API/version, OS/architecture, ownership and result semantics. Include native shim regressions where relevant; separate mounted verification from ABI checks. Explain effects on existing implementations and affected overloads. Test concurrent behavior and failure cleanup where applicable.
 
 Check authoritative specifications where applicable, identify relevant sections and distinguish known behavior from assumptions. State the actual build/test commands, results, platforms and limitations; do not describe unrun tests as passed. Disclose the origin and license of reused code and fixtures. Follow [LICENSE.txt](LICENSE.txt) and retain applicable notices.
 

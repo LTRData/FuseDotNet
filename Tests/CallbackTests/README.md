@@ -6,7 +6,9 @@ Install the .NET 10 SDK, a C compiler, pkg-config and libfuse 3 development head
 sh Tests/CallbackTests/run.sh
 ```
 
-The native shim calls the actual managed delegates using FUSE 3 signatures and obtains configuration offsets from the installed headers. Checks cover legacy rejection without touching either file, optional dispatch including zero flags, invalid flags, exception translation, initialization exactly once, configuration/connection write-back and preservation of bytes beyond the represented configuration prefix.
+The native shim calls the actual managed delegates using FUSE 3 signatures and obtains configuration offsets from the installed headers. Checks cover rename flag handling, both overloads of all five nullable file-information callbacks, native write-back, missing paths, exceptions, the compact i386 prefix, initialization, capabilities, and untouched configuration bytes. A warmed-up truncate dispatch loop checks managed allocation.
+
+The suite invokes the installed libfuse for version and argument-error tests, including through FuseService. Expected diagnostics on standard error include a bad mount point, a missing mount point and an unknown option. None of these calls mounts a filesystem.
 
 Timestamp checks obtain `UTIME_NOW` and `UTIME_OMIT` from the native headers and pass all combinations with explicit timestamps through the `utimens` callback. They verify `timespec` layout, recognition of both signals regardless of `tv_sec`, current-time conversion and unchanged millisecond conversion of explicit timestamps.
 

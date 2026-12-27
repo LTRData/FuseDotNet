@@ -53,11 +53,15 @@ Arguments follow the native FUSE command line, including a program name as the f
 
 Keep the operations object and its backing resources alive until the mount call returns after unmounting. Callbacks return `PosixResult` values; the wrapper translates these to native FUSE results. The wrapper does not expose every FUSE 3 operation: extended attributes, file locking and several other callbacks are currently left unset in [Fuse.Mount](https://github.com/LTRData/FuseDotNet/blob/master/FuseDotNet/Fuse.cs).
 
-## Rename flags and initialization configuration
+## Callback changes in 3.0
 
-Filesystems can optionally implement `IFuseRenameWithFlags` and/or `IFuseInitWithConfig` in addition to `IFuseOperations`. The proxy calls the optional method instead of the corresponding legacy method, including for an ordinary rename with no flags. Without `IFuseRenameWithFlags`, a rename with nonzero flags returns `EINVAL` without calling the legacy implementation. Unknown flags and the invalid combination of `NoReplace | Exchange` also return `EINVAL`.
+**Rebuild consumers against the [3.0 callback interface](FuseDotNet/IFuseOperations.cs).**
+See the [migration guide](docs/migrating-to-3.0.md) for updated signatures and examples.
 
-`NoReplace` must preserve an existing destination and `Exchange` must atomically swap two existing entries. A filesystem must return an error if it cannot implement the requested semantics. `IFuseInitWithConfig.Init` receives libfuse's initialized configuration by reference; modify only the required fields and do not retain the reference. `FuseConfig` exposes the stable prefix through `auto_cache`, leaving later, version-dependent fields untouched. Enabling `hard_remove` opts out of libfuse's hidden-file handling and requires the filesystem to support open-but-unlinked files; it is not enabled by the wrapper.
+- `Rename` always receives flags, including `None`. Reject unsupported semantics before modifying either entry. `NoReplace` must preserve an existing destination and `Exchange` must swap entries atomically. The wrapper rejects unknown and conflicting flags with `EINVAL`.
+- `Init` receives both connection information and the initialized configuration. Modify only required fields. The supported prefix ends at `auto_cache`. Enabling `hard_remove` requires support for open-but-unlinked files.
+- Implement two overloads of `GetAttr`, `ChMod`, `ChOwn`, `Truncate` and `UTime`. The overload with `ref FuseFileInfo` runs when libfuse supplies file information. Use the handle when the original path may have changed.
+- `Fuse.CallMain` returns `FuseMainResult`. A failed `Mount` throws `FuseMountException` with that result. Libfuse writes detailed diagnostics to standard error.
 
 ## Service lifecycle and unmounting
 
@@ -165,6 +169,8 @@ FuseDotNet is distributed under the [MIT License](https://github.com/LTRData/Fus
 ## Developer documentation
 
 - [Build and test instructions](BUILD.md)
+- [Migrating to 3.0](docs/migrating-to-3.0.md)
+- [Linux live tests](Tests/LiveTests/README.md)
 - [Architecture](ARCHITECTURE.md)
 - [Contributing](CONTRIBUTING.md)
 - [AI coding agent instructions](AGENTS.md)

@@ -24,7 +24,9 @@ TEST_TARGET_FRAMEWORK=net10.0 sh Tests/OpenFlagsTests/run.sh
 TEST_TARGET_FRAMEWORK=net11.0 sh Tests/OpenFlagsTests/run.sh
 ```
 
-See the [callback tests](Tests/CallbackTests/README.md) and [open flags tests](Tests/OpenFlagsTests/README.md) for native shim requirements, overrides (`DOTNET`, `FUSE_CFLAGS`) and coverage. CI executes these on Ubuntu x64 and ARM64; consult [callback workflow](.github/workflows/callback-tests.yml) and [open flags workflow](.github/workflows/open-flags-tests.yml). The scripts do not need root privileges and do not perform a live mount.
+See the [callback tests](Tests/CallbackTests/README.md) and [open flags tests](Tests/OpenFlagsTests/README.md) for native shim requirements, overrides (`DOTNET`, `FUSE_CFLAGS`) and coverage. CI executes these on Ubuntu x64 and ARM64; consult [callback workflow](.github/workflows/callback-tests.yml) and [open flags workflow](.github/workflows/open-flags-tests.yml). Use matching libfuse headers and runtime libraries. For a separate installation set both `FUSE_CFLAGS` and `LD_LIBRARY_PATH`. The scripts do not need root privileges and do not perform a live mount.
+
+The [opt-in Linux live tests](Tests/LiveTests/README.md) exercise open files after replacement and unlink, direct I/O and shared mappings on a real mount. Run these separately from the native shims.
 
 For live tests, use a disposable backing directory and mount point with appropriate FUSE permissions; MirrorFs can modify backing data. Unmount before releasing resources. Test concurrency where relevant and record host OS, architecture, native libfuse version and runtime. A native shim pass is not live filesystem qualification.
 
