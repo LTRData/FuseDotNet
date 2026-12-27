@@ -1,10 +1,10 @@
 using FuseDotNet;
 using FuseDotNet.Extensions;
-using System.Runtime.InteropServices;
-#if NETCOREAPP
 using MirrorFs;
-using System.Runtime.Versioning;
+using System.Runtime.InteropServices;
 using System.Text;
+#if NETCOREAPP
+using System.Runtime.Versioning;
 
 [SupportedOSPlatform("linux")]
 [SupportedOSPlatform("freebsd")]
@@ -18,7 +18,6 @@ internal static class Program
         CheckFlags();
         CheckFileOptions();
         CheckModes();
-#if NETCOREAPP
         var root = Path.Combine(Path.GetTempPath(), $"fusedotnet-{Guid.NewGuid():N}");
         Directory.CreateDirectory(root);
         try
@@ -26,7 +25,11 @@ internal static class Program
             CheckMirror(root);
             CheckRename(root);
             CheckTruncate(root);
+#if NETCOREAPP
+            // Mono cannot wrap a native O_APPEND descriptor in a FileStream.
+            CheckNativeAppend(root);
             CheckConcurrentAppend(root);
+#endif
             CheckWriteback(root);
             CheckTimestamps(root);
         }
@@ -35,9 +38,6 @@ internal static class Program
             Directory.Delete(root, recursive: true);
         }
         Console.WriteLine($"PASS: {assertions} native-flag, mode and MirrorFs assertions");
-#else
-        Console.WriteLine($"PASS: {assertions} native-flag, file-info and mode assertions");
-#endif
     }
 
     private static void CheckFlags()
@@ -156,7 +156,6 @@ internal static class Program
         Equal(FileAccess.ReadWrite, PosixOpenFlags.ReadWrite.ToFileAccess(), "read/write access");
     }
 
-#if NETCOREAPP
     private static void CheckMirror(string root)
     {
         using var operations = new MirrorFsOperations(root);
@@ -171,36 +170,15 @@ internal static class Program
         Close(operations, ref info);
         Equal("seed", File.ReadAllText(path), "O_EXCL alone does not create or truncate");
 
-        info = Open(operations, "/file", PosixOpenFlags.ReadWrite | PosixOpenFlags.Append);
-        try
-        {
-            Equal("seed", Read(operations, ref info), "read/write append permits reading");
-            Write(operations, ref info, "A", 0);
-            File.AppendAllText(path, "B");
-            Write(operations, ref info, "C", 0);
-            Equal("seedABC", Read(operations, ref info), "every append uses current EOF despite stale offset and external growth");
-        }
-        finally { Close(operations, ref info); }
-        Equal("seedABC", File.ReadAllText(path), "append preserves contents");
-
-        var missing = Path.Combine(root, "missing");
+        // These failures occur in open() before a descriptor needs wrapping.
         Throws<PosixException>(() => Open(operations, "/missing", PosixOpenFlags.Append | PosixOpenFlags.ReadWrite), "append without create fails for missing file");
-        Equal(false, File.Exists(missing), "append does not create implicitly");
-        info = Open(operations, "/missing", PosixOpenFlags.Create | PosixOpenFlags.Append | PosixOpenFlags.ReadWrite, create: true);
-        try { Write(operations, ref info, "new", 0); }
-        finally { Close(operations, ref info); }
-        Equal("new", File.ReadAllText(missing), "explicit append creation");
-        Throws<PosixException>(() => Open(operations, "/missing", PosixOpenFlags.Create | PosixOpenFlags.CreateNew | PosixOpenFlags.Append | PosixOpenFlags.Write, create: true), "exclusive append create fails");
-        Equal("new", File.ReadAllText(missing), "exclusive append failure preserves contents");
+        Equal(false, File.Exists(Path.Combine(root, "missing")), "append does not create implicitly");
+        Throws<PosixException>(() => Open(operations, "/file", PosixOpenFlags.Create | PosixOpenFlags.CreateNew | PosixOpenFlags.Append | PosixOpenFlags.Write, create: true), "exclusive append create fails");
+        Equal("seed", File.ReadAllText(path), "exclusive append failure preserves contents");
 
         info = Open(operations, "/file", PosixOpenFlags.Truncate | PosixOpenFlags.Write);
         Close(operations, ref info);
         Equal(0L, new FileInfo(path).Length, "truncate clears existing file");
-        File.WriteAllText(path, "old");
-        info = Open(operations, "/file", PosixOpenFlags.Truncate | PosixOpenFlags.Append | PosixOpenFlags.ReadWrite);
-        try { Write(operations, ref info, "after", 500); }
-        finally { Close(operations, ref info); }
-        Equal("after", File.ReadAllText(path), "truncate and append both honored");
     }
 
     private static unsafe void CheckRename(string root)
@@ -208,7 +186,8 @@ internal static class Program
         using var operations = new MirrorFsOperations(root);
         File.WriteAllText(Path.Join(root, "from"), "source");
         File.WriteAllText(Path.Join(root, "to"), "target");
-        fixed (byte* from = "/from\0"u8, to = "/to\0"u8)
+        // Mono cannot resolve ReadOnlySpan<byte>.GetPinnableReference().
+        fixed (byte* from = &MemoryMarshal.GetReference("/from\0"u8), to = &MemoryMarshal.GetReference("/to\0"u8))
         {
             foreach (var flags in new[] { FuseRenameFlags.Exchange, FuseRenameFlags.NoReplace })
             {
@@ -226,7 +205,7 @@ internal static class Program
         var moved = path + ".moved";
         File.WriteAllText(path, "original");
         var info = Open(operations, "/resize", PosixOpenFlags.ReadWrite);
-        fixed (byte* ptr = "/resize\0"u8)
+        fixed (byte* ptr = &MemoryMarshal.GetReference("/resize\0"u8))
         {
             var name = FuseHelper.SpanFromIntPtr((nint)ptr);
             try
@@ -239,8 +218,12 @@ internal static class Program
                 File.Delete(moved);
                 Equal(PosixResult.Success, operations.Truncate(default, 2, ref info), "truncate after unlink");
                 Equal("or", Read(operations, ref info), "open file still accessible");
+#if NET7_0_OR_GREATER
                 Equal(PosixResult.Success, operations.GetAttr(name, out var stat, ref info), "attributes after unlink");
                 Equal(2L, stat.st_size, "attributes of open file");
+#else
+                Equal(PosixResult.ENOTSUP, operations.GetAttr(name, out _, ref info), "unsupported handle attributes must not use the replacement path");
+#endif
             }
             finally
             {
@@ -252,6 +235,50 @@ internal static class Program
             Equal(PosixResult.Success, operations.Truncate(name, 3), "path truncate");
             Equal("rep", File.ReadAllText(path), "resized by path");
         }
+    }
+
+#if NETCOREAPP
+    private static void CheckNativeAppend(string root)
+    {
+        using var operations = new MirrorFsOperations(root);
+        var path = Path.Combine(root, "append");
+        File.WriteAllText(path, "seed");
+        var info = Open(operations, "/append", PosixOpenFlags.ReadWrite | PosixOpenFlags.Append);
+        try
+        {
+            Equal("seed", Read(operations, ref info), "read/write append permits reading");
+            Write(operations, ref info, "A", 0);
+            File.AppendAllText(path, "B");
+            Write(operations, ref info, "C", 0);
+            Equal("seedABC", Read(operations, ref info), "every append uses current EOF despite stale offset and external growth");
+        }
+        finally
+        {
+            Close(operations, ref info);
+        }
+        Equal("seedABC", File.ReadAllText(path), "append preserves contents");
+
+        info = Open(operations, "/new", PosixOpenFlags.Create | PosixOpenFlags.Append | PosixOpenFlags.ReadWrite, create: true);
+        try
+        {
+            Write(operations, ref info, "new", 0);
+        }
+        finally
+        {
+            Close(operations, ref info);
+        }
+        Equal("new", File.ReadAllText(Path.Combine(root, "new")), "explicit append creation");
+
+        info = Open(operations, "/append", PosixOpenFlags.Truncate | PosixOpenFlags.Append | PosixOpenFlags.ReadWrite);
+        try
+        {
+            Write(operations, ref info, "after", 500);
+        }
+        finally
+        {
+            Close(operations, ref info);
+        }
+        Equal("after", File.ReadAllText(path), "truncate and append both honored");
     }
 
     private static void CheckConcurrentAppend(string root)
@@ -277,6 +304,7 @@ internal static class Program
         Equal(256, lines.Count(line => line == new string('A', 63)), "first writer records intact");
         Equal(256, lines.Count(line => line == new string('B', 63)), "second writer records intact");
     }
+#endif
 
     private static void CheckWriteback(string root)
     {
@@ -390,7 +418,6 @@ internal static class Program
         Equal(0, (int)operations.Release(default, ref info), "release result");
         Equal(true, info.Context is null, "release frees context");
     }
-#endif
 
     private static void Throws<T>(Action action, string message) where T : Exception
     {

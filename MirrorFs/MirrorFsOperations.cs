@@ -338,18 +338,17 @@ internal class MirrorFsOperations(string basePath) : IFuseOperations
         {
             if (!writebackCache && fileInfo.flags.HasFlag(PosixOpenFlags.Append) && stream is FileStream fileStream)
             {
-                fixed (byte* ptr = buffer.Span)
+                // The callback already supplies a stable native address. Pinning
+                // the span prevents Mono from compiling even the writeback path.
+                var result = NativeMethods.write(fileStream.SafeFileHandle, (byte*)buffer.Address, (nuint)buffer.Length);
+
+                if (result < 0)
                 {
-                    var result = NativeMethods.write(fileStream.SafeFileHandle, ptr, (nuint)buffer.Length);
-
-                    if (result < 0)
-                    {
-                        writtenLength = 0;
-                        return Marshal.GetLastWin32Error();
-                    }
-
-                    writtenLength = (int)result;
+                    writtenLength = 0;
+                    return Marshal.GetLastWin32Error();
                 }
+
+                writtenLength = (int)result;
             }
             else
             {

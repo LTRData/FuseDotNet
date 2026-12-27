@@ -83,7 +83,9 @@ for suite in CallbackTests OpenFlagsTests; do
 done
 ```
 
-CI sets `REQUIRE_I386_ON_X64=1` to verify that the callback tests and [live server](Tests/LiveTests/README.md#i386-mono-on-an-x64-linux-host) run as x86 processes with four-byte pointers on an x64 OS. The native `stat` and `statvfs` layouts must match the process. All three Mono suites exercise the library's `netstandard2.1` build. Release builds still compile and package `net48`. The full MirrorFs open flags tests, including native append, run on .NET 10 and 11.
+CI sets `REQUIRE_I386_ON_X64=1` to verify that the callback tests and [live server](Tests/LiveTests/README.md#i386-mono-on-an-x64-linux-host) run as x86 processes with four-byte pointers on an x64 OS. The native `stat` and `statvfs` layouts must match the process. All three Mono suites exercise the library's `netstandard2.1` build. Release builds still compile and package `net48`.
+
+The [MirrorFs tests](Tests/OpenFlagsTests/README.md) run on Mono too, including writeback caching and timestamp updates. Successful native append opens and retrieval of open-file attributes require the .NET 10 or 11 test targets.
 
 ## Packages
 
