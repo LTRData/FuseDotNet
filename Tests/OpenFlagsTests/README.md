@@ -18,7 +18,9 @@ The suite checks native descriptor release, write-only access, read-only truncat
 
 [A separate C helper](time64.c) requests 64-bit `time_t` independently of the libfuse ABI. When older glibc only provides 32-bit time, the helper uses the Linux `utimensat_time64` system call to prepare future timestamps by path and by descriptor. All targets open existing files dated just past the 2038 cutoff and in 2100, verify nanoseconds, append and write at offsets beyond 4 GiB. Native conversion must report `EOVERFLOW` for timestamps outside the time32 range and preserve them on time64.
 
-The tests update permissions and timestamps by path and by handle after unlink, checking that a replacement file stays unchanged. On older glibc they verify nanosecond precision through the last second of signed 32-bit time. Both setters must reject seconds above and below that range with `EOVERFLOW`, leave both timestamps unchanged on error and ignore out-of-range seconds for `UTIME_NOW` and `UTIME_OMIT`.
+The tests set timestamps through 2100 by path and by handle after unlink, checking nanoseconds and verifying that a replacement file stays unchanged. On older glibc, invalid nanoseconds must return `EINVAL` even for a date outside the time32 range.
+
+On Debian 11 i386, `REQUIRE_LEGACY_GLIBC=1` checks that libc lacks the time64 setters. After the full suite, the Mono test script uses `strace` to return `ENOSYS` for `utimensat_time64` in a separate process. Both time32 setters must preserve nanoseconds through the last representable second, reject seconds above and below the signed 32-bit range with `EOVERFLOW`, and leave both timestamps unchanged on error. The tests also pass out-of-range seconds with `UTIME_NOW` and `UTIME_OMIT` to verify that the setters ignore them.
 
 All three runtimes use native `UTIME_NOW` and `UTIME_OMIT` values to exercise every combination of current, omitted and explicit access/modification times. They verify that omitted timestamps remain unchanged and that a request setting both timestamps to now uses one current-time value.
 

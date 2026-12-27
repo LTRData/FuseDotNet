@@ -19,7 +19,15 @@ cc -Wall -Wextra -Werror -D_FILE_OFFSET_BITS=64 -fPIC -shared \
     $cflags Tests/OpenFlagsTests/native.c Tests/OpenFlagsTests/time64.c -o "$native_dir/libopen_flags_tests.so"
 export LD_LIBRARY_PATH="$native_dir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 if [ "$target_framework" = netstandard2.1 ]; then
-    mono "${TEST_PUBLISH_DIR:?Set TEST_PUBLISH_DIR to the published Mono test directory}/FuseDotNet.OpenFlagsTests.dll"
+    assembly="${TEST_PUBLISH_DIR:?Set TEST_PUBLISH_DIR to the published Mono test directory}/FuseDotNet.OpenFlagsTests.dll"
+    mono "$assembly"
+    if [ "${REQUIRE_LEGACY_GLIBC:-0}" = 1 ]; then
+        # Simulate a pre-time64 kernel only for the fallback checks. The full
+        # suite needs the real syscall to create its future-dated fixtures.
+        strace -f -qq -e trace=utimensat_time64 -e inject=utimensat_time64:error=ENOSYS \
+            -o "$native_dir/time64.trace" mono "$assembly" --no-time64-syscall
+        grep -q 'ENOSYS.*(INJECTED)' "$native_dir/time64.trace"
+    fi
 elif [ -n "${TEST_PUBLISH_DIR:-}" ]; then
     "$TEST_PUBLISH_DIR/FuseDotNet.OpenFlagsTests"
 else

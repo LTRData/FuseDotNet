@@ -15,7 +15,11 @@ dotnet build FuseDotNet/FuseDotNet.csproj -c Release -p:GeneratePackageOnBuild=f
 dotnet build MirrorFs/MirrorFs.csproj -c Debug
 ```
 
-MirrorFs uses native file descriptors on all target frameworks. On Linux it uses [`statx`](https://man7.org/linux/man-pages/man2/statx.2.html) for path and handle attributes (Linux 4.11, glibc 2.28). On 32-bit Linux it uses large-file functions and the time64 timestamp setters introduced in glibc 2.34. Older glibc versions can set timestamps within the time32 range. FreeBSD x64 uses `stat` and `fstat`. On either system a mounted lookup needs a time64 libfuse to return dates beyond 2038. A time32 mount reports `EOVERFLOW`.
+MirrorFs uses native file descriptors on all target frameworks. On Linux it uses [`statx`](https://man7.org/linux/man-pages/man2/statx.2.html) for path and handle attributes (Linux 4.11, glibc 2.28). FreeBSD x64 uses `stat` and `fstat`.
+
+On Linux i386 and ARM32, MirrorFs uses the time64 timestamp setters introduced in glibc 2.34. When those entry points are missing, it calls `utimensat_time64` directly for both paths and open descriptors. Only `ENOSYS` selects the older time32 setters, which return `EOVERFLOW` for out-of-range seconds.
+
+Use a **time64 libfuse** for mounted files with timestamps beyond 2038. A time32 lookup reports `EOVERFLOW`, but setting such a timestamp through a time32 mount can silently store a wrapped date. See [timestamp compatibility](docs/migrating-to-3.0.md#timestamps-and-arm32-file-sizes).
 
 The [MirrorFs tests](Tests/OpenFlagsTests/README.md) need a temporary filesystem supporting sparse files larger than 4 GiB and nanosecond timestamps through 2100. On 32-bit Linux with older glibc, the test fixture needs kernel headers and a kernel supporting `utimensat_time64` to prepare future-dated files.
 
@@ -90,7 +94,7 @@ done
 
 CI sets `REQUIRE_I386_ON_X64=1` to verify that the callback tests and [live server](Tests/LiveTests/README.md#i386-mono-on-an-x64-linux-host) run as x86 processes with four-byte pointers on an x64 OS. The native `stat` and `statvfs` layouts must match the process. All three Mono suites exercise the library's `netstandard2.1` build. Release builds still compile and package `net48`.
 
-The Debian 11 job uses the [Debian archive](https://www.debian.org/distrib/archive) and sets `REQUIRE_LEGACY_GLIBC=1` to verify that the MirrorFs tests exercise glibc 2.31's time32-only timestamp setters. Debian 12 and 13 provide time64 setters even with a time32 libfuse.
+The Debian 11 job uses the [Debian archive](https://www.debian.org/distrib/archive) and sets `REQUIRE_LEGACY_GLIBC=1` to exercise the direct syscall on glibc 2.31. It also installs `strace` to [simulate a kernel without the syscall](Tests/OpenFlagsTests/README.md) in a separate test process. Debian 12 and 13 provide time64 setters even with a time32 libfuse.
 
 For i386, set `I386_TIME_BITS=32` or `64` to check the expected libfuse ABI in tests. FuseDotNet detects the loaded library's layout independently. The [platform workflow](.github/workflows/platform-tests.yml) builds its private i386 libfuse with `-D_FILE_OFFSET_BITS=64 -D_TIME_BITS=64`. To test that build locally, use the same defines when compiling the shims, point `FUSE_CFLAGS` at its source and generated headers and set `LD_LIBRARY_PATH` to its library directory. Both shim scripts already define `_FILE_OFFSET_BITS=64`.
 

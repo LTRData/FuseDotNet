@@ -15,7 +15,7 @@ internal static class Program
     private static readonly bool LegacyLibc = Native.LibcTimeSize() == 4;
     private static int assertions;
 
-    private static void Main()
+    private static void Main(string[] args)
     {
         CheckErrorCodes();
         if (Environment.GetEnvironmentVariable("REQUIRE_LEGACY_GLIBC") == "1")
@@ -30,13 +30,23 @@ internal static class Program
         Directory.CreateDirectory(root);
         try
         {
+            if (args is ["--no-time64-syscall"])
+            {
+                Equal(true, LegacyLibc, "time32 fallback requires a libc without time64 setters");
+                CheckPathMetadata(root, time32Only: true);
+                CheckHandleMetadata(root, time32Only: true);
+                CheckTimestamps(root);
+                Console.WriteLine("PASS: checked time32 fallback after utimensat_time64 returns ENOSYS");
+                return;
+            }
+
             CheckMixedWrites(root);
             CheckAllocation(root);
             CheckPathMetadata(root);
             CheckHandleMetadata(root);
             if (LegacyLibc)
             {
-                Console.WriteLine("PASS: time32 libc timestamp setters by path and by handle");
+                Console.WriteLine("PASS: utimensat_time64 by path and by handle on older glibc");
             }
 
             CheckFutureOpen(root);
@@ -411,12 +421,12 @@ internal static class Program
         Equal(PosixResult.EBADF, operations.FAllocate(default, 0, 0, 1, ref info), "allocation after release");
     }
 
-    private static (TimeSpec Access, TimeSpec Modification) MetadataTimes()
-        => LegacyLibc
+    private static (TimeSpec Access, TimeSpec Modification) MetadataTimes(bool time32Only)
+        => time32Only
             ? (new(int.MaxValue - 1, 123456789), new(int.MaxValue, 987654321))
             : (new(2147483648L, 123456789), new(4102444800L, 987654321));
 
-    private static void CheckPathMetadata(string root)
+    private static void CheckPathMetadata(string root, bool time32Only = false)
     {
         using var operations = new MirrorFsOperations(root);
         var path = Path.Join(root, "mode");
@@ -426,14 +436,19 @@ internal static class Program
         try
         {
             var file = FuseHelper.SpanFromIntPtr(ptr);
-            var (access, modification) = MetadataTimes();
+            var (access, modification) = MetadataTimes(time32Only);
             Equal(PosixResult.Success, operations.ChMod(new(ptr, name.Length), PosixFileMode.OwnerRead), "chmod by path");
             Equal(PosixResult.Success, operations.UTime(file, access, modification), "set timestamps by path");
-            if (LegacyLibc)
+            if (time32Only)
             {
                 // A failed call must also leave the other timestamp unchanged.
                 Equal(LinuxResult.EOVERFLOW, operations.UTime(file, new(int.MaxValue + 1L, 0), default), "path time32 overflow");
                 Equal(LinuxResult.EOVERFLOW, operations.UTime(file, default, new(int.MinValue - 1L, 0)), "path time32 underflow");
+            }
+            else if (LegacyLibc)
+            {
+                // Retrying EINVAL as time32 would incorrectly report EOVERFLOW.
+                Equal(PosixResult.EINVAL, operations.UTime(file, new(4102444800L, 1000000000), default), "invalid path nanoseconds");
             }
 
             Equal(PosixResult.Success, operations.GetAttr(file, out var stat), "get path metadata");
@@ -441,12 +456,7 @@ internal static class Program
             Equal(access, stat.st_atim, "path access time with nanoseconds");
             Equal(modification, stat.st_mtim, "path modification time with nanoseconds");
             Equal(PosixResult.Success, operations.ChMod(new(ptr, name.Length), PosixFileMode.OwnerReadWrite), "restore mode by path");
-            if (LegacyLibc)
-            {
-                Equal(0, Native.SetFutureMtime(path, 4102444800L), "set future timestamp before truncate");
-            }
-
-            Equal(PosixResult.Success, operations.Truncate(file, 2), "truncate future-dated file by path");
+            Equal(PosixResult.Success, operations.Truncate(file, 2), "truncate dated file by path");
             // Truncation leaves the future access time intact. Reset it before
             // using Mono's FileStream for an independent read of the backing file.
             Equal(PosixResult.Success, operations.UTime(file, new(0, Native.utime_now()), new(0, Native.utime_omit())), "reset access time");
@@ -458,7 +468,7 @@ internal static class Program
         }
     }
 
-    private static void CheckHandleMetadata(string root)
+    private static void CheckHandleMetadata(string root, bool time32Only = false)
     {
         using var operations = new MirrorFsOperations(root);
         var path = Path.Join(root, "metadata");
@@ -469,13 +479,17 @@ internal static class Program
             File.Delete(path);
             File.WriteAllText(path, "replacement");
             var replacementTime = File.GetLastWriteTimeUtc(path);
-            var (access, modification) = MetadataTimes();
+            var (access, modification) = MetadataTimes(time32Only);
             Equal(PosixResult.Success, operations.ChMod(default, PosixFileMode.OwnerRead, ref info), "chmod after unlink");
             Equal(PosixResult.Success, operations.UTime(default, access, modification, ref info), "set times after unlink");
-            if (LegacyLibc)
+            if (time32Only)
             {
                 Equal(LinuxResult.EOVERFLOW, operations.UTime(default, default, new(4102444800L, 0), ref info), "handle time32 overflow");
                 Equal(LinuxResult.EOVERFLOW, operations.UTime(default, new(int.MinValue - 1L, 0), default, ref info), "handle time32 underflow");
+            }
+            else if (LegacyLibc)
+            {
+                Equal(PosixResult.EINVAL, operations.UTime(default, default, new(4102444800L, 1000000000), ref info), "invalid handle nanoseconds");
             }
 
             Equal(PosixResult.Success, operations.GetAttr(default, out var stat, ref info), "get metadata after unlink");

@@ -193,6 +193,9 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends gcc libc6-dev pkg-config \
             mono-runtime libmono-system-core4.0-cil libmono-system-numerics4.0-cil
+          if [ "${REQUIRE_LEGACY_GLIBC:-0}" = 1 ]; then
+            apt-get install -y --no-install-recommends strace
+          fi
           mono --version
           if [ "$I386_TIME_BITS" = 64 ]; then
             apt-get install -y --no-install-recommends meson ninja-build

@@ -182,6 +182,16 @@ internal static class NativeMethods
     [DllImport("libc", EntryPoint = "__utimensat64", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true, SetLastError = true)]
     private static extern unsafe int UtimensAt64(int dir, [MarshalAs(UnmanagedType.LPUTF8Str)] string path, TimeSpec* times, int flags);
 
+    // Linux i386 and ARM EABI both assign 412 to utimensat_time64.
+    private const int SysUtimensAtTime64 = 412;
+    private static volatile bool missingTime64Setters;
+
+    [DllImport("libc", EntryPoint = "syscall", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true, SetLastError = true)]
+    private static extern unsafe nint Syscall(nint number, int dir, [MarshalAs(UnmanagedType.LPUTF8Str)] string path, long* times, int flags);
+
+    [DllImport("libc", EntryPoint = "syscall", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true, SetLastError = true)]
+    private static extern unsafe nint Syscall(nint number, FileHandle file, nint path, long* times, int flags);
+
     internal static PosixResult SetTimes(FileHandle file, TimeSpec access, TimeSpec modification)
         => SetTimes(file, string.Empty, access, modification);
 
@@ -198,14 +208,36 @@ internal static class NativeMethods
 
         // These are glibc's _TIME_BITS=64 entry points on i386 and ARM32.
         // The backing libc and the loaded libfuse can use different time ABIs.
-        try
+        if (!missingTime64Setters)
         {
-            return Status(file is null ? UtimensAt64(AtFdcwd, path, times, 0) : Futimens64(file, times));
+            try
+            {
+                return Status(file is null ? UtimensAt64(AtFdcwd, path, times, 0) : Futimens64(file, times));
+            }
+            catch (EntryPointNotFoundException)
+            {
+                // Both symbols arrived in glibc 2.34. Avoid an exception on every update.
+                missingTime64Setters = true;
+            }
         }
-        catch (EntryPointNotFoundException)
+
+        if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux)
+            && RuntimeInformation.ProcessArchitecture is Architecture.X86 or Architecture.Arm)
         {
-            return SetLegacyTimes(file, path, times);
+            // Each __kernel_timespec has two signed 64-bit fields, including tv_nsec.
+            // A NULL path targets the open file even after rename or unlink.
+            var kernelTimes = stackalloc long[4] { access.tv_sec, access.tv_nsec, modification.tv_sec, modification.tv_nsec };
+            var result = file is null
+                ? Syscall(SysUtimensAtTime64, AtFdcwd, path, kernelTimes, 0)
+                : Syscall(SysUtimensAtTime64, file, 0, kernelTimes, 0);
+            var status = Status((int)result);
+            if (status != PosixResult.ENOSYS)
+            {
+                return status;
+            }
         }
+
+        return SetLegacyTimes(file, path, times);
     }
 
     private static unsafe PosixResult SetLegacyTimes(FileHandle? file, string path, TimeSpec* times)
