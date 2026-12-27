@@ -141,16 +141,25 @@ the application DLL beside it. After publishing both .NET versions, run
 
 ## FreeBSD
 
-The FreeBSD 15 amd64 CI guest uses the .NET 10 SDK, `mono6.8`, `fusefs-libs3`, `pkgconf` and the base
+The FreeBSD 15 guests use .NET 10, `fusefs-libs3`, `pkgconf` and the base
 system compiler and mount tools. Load the kernel module as root if needed. Run the test as
 an account with permission to use `/dev/fuse`, mount with `mount_fusefs` and unmount the
-filesystem. The CI guest runs these commands as root.
+filesystem. CI runs these commands as root.
+
+The amd64 guest builds the tests locally and also runs them with `mono6.8`.
 
 ```sh
 kldload -n fusefs
 TEST_TARGET_FRAMEWORK=net10.0 sh Tests/LiveTests/run.sh
 sh Tests/publish-mono.sh freebsd-x64
 TEST_TARGET_FRAMEWORK=netstandard2.1 TEST_PUBLISH_DIR=Tests/Debug/mono/LiveTests sh Tests/LiveTests/run.sh
+```
+
+On ARM64, use the [host-published assemblies](../../BUILD.md#freebsd-arm64).
+
+```sh
+kldload -n fusefs
+TEST_TARGET_FRAMEWORK=net10.0 TEST_PUBLISH_DIR=Tests/Debug/freebsd-arm64/LiveTests sh Tests/LiveTests/run.sh
 ```
 
 FreeBSD uses one mount per runtime. A second process on the same runtime calls

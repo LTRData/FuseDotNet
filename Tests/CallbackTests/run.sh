@@ -15,7 +15,11 @@ export LD_LIBRARY_PATH="$native_dir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 if [ "$target_framework" = netstandard2.1 ]; then
     mono "${TEST_PUBLISH_DIR:?Set TEST_PUBLISH_DIR to the published Mono test directory}/FuseDotNet.CallbackTests.dll"
 elif [ -n "${TEST_PUBLISH_DIR:-}" ]; then
-    "$TEST_PUBLISH_DIR/FuseDotNet.CallbackTests"
+    if [ -f "$TEST_PUBLISH_DIR/FuseDotNet.CallbackTests" ]; then
+        "$TEST_PUBLISH_DIR/FuseDotNet.CallbackTests"
+    else
+        "${DOTNET:-dotnet}" "$TEST_PUBLISH_DIR/FuseDotNet.CallbackTests.dll"
+    fi
 else
     "${DOTNET:-dotnet}" run --project Tests/CallbackTests/FuseDotNet.CallbackTests.csproj \
         -c Debug -f "$target_framework" -p:TargetFrameworks="$target_framework"

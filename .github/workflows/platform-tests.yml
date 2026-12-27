@@ -370,38 +370,69 @@ jobs:
           sh Tests/run-arm32-dotnet.sh LiveTests
 
   freebsd:
-    name: FreeBSD 15 x64 shims and live mounts (.NET 10 and Mono)
+    name: FreeBSD 15 ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            name: x64 shims and live mounts (.NET 10 and Mono)
+            mono: mono6.8
+          - arch: aarch64
+            name: ARM64 shims and live mount (.NET 10)
+    # The VM action recommends an x64 host for its emulated aarch64 guest.
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: ${{ matrix.arch == 'aarch64' && 60 || 30 }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/setup-dotnet@v6.0.0
+        if: matrix.arch == 'aarch64'
+        with:
+          dotnet-version: 10.0.x
+      - name: Publish .NET 10 tests for FreeBSD ARM64 on the host
+        if: matrix.arch == 'aarch64'
+        run: |
+          for suite in CallbackTests OpenFlagsTests LiveTests; do
+            dotnet publish "Tests/$suite/FuseDotNet.$suite.csproj" -c Debug -f net10.0 \
+              -p:TargetFrameworks=net10.0 -r freebsd-arm64 --self-contained false \
+              -p:UseAppHost=false -o "Tests/Debug/freebsd-arm64/$suite"
+          done
       - uses: vmactions/freebsd-vm@ce0e1b31d546d0c27ad43c9ec18f10bca2487915 # v1.6.1
         with:
           release: '15.2'
+          arch: ${{ matrix.arch }}
           copyback: false
           prepare: |
             set -eu
             # The quarterly repository still ships .NET 9.
             mkdir -p /usr/local/etc/pkg/repos
             echo 'FreeBSD-ports: { url: "pkg+https://pkg.FreeBSD.org/${ABI}/latest" }' > /usr/local/etc/pkg/repos/FreeBSD.conf
-            # The unversioned mono package selects 5.20, which lacks .NET Standard 2.1.
-            pkg install -y dotnet fusefs-libs3 pkgconf mono6.8
+            # Only amd64 has mono6.8. The default Mono 5.20 lacks .NET Standard 2.1.
+            pkg install -y dotnet fusefs-libs3 pkgconf ${{ matrix.mono }}
           run: |
             set -eu
             uname -a
+            arch=$(uname -p)
+            test "$arch" = "${{ matrix.arch }}"
             dotnet --info
-            mono --version
             pkg-config --modversion fuse3
-            TEST_TARGET_FRAMEWORK=net10.0 sh Tests/CallbackTests/run.sh
-            TEST_TARGET_FRAMEWORK=net10.0 sh Tests/OpenFlagsTests/run.sh
-            sh Tests/publish-mono.sh freebsd-x64
-            export TEST_TARGET_FRAMEWORK=netstandard2.1
-            for suite in CallbackTests OpenFlagsTests; do
-              TEST_PUBLISH_DIR="Tests/Debug/mono/$suite" sh "Tests/$suite/run.sh"
-            done
+            if [ "$arch" = amd64 ]; then
+              mono --version
+              sh Tests/publish-mono.sh freebsd-x64
+            fi
+            run_suite() {
+              echo "Running $1 on FreeBSD $arch"
+              if [ "$arch" = aarch64 ]; then
+                TEST_TARGET_FRAMEWORK=net10.0 TEST_PUBLISH_DIR="Tests/Debug/freebsd-arm64/$1" sh "Tests/$1/run.sh"
+              else
+                TEST_TARGET_FRAMEWORK=net10.0 sh "Tests/$1/run.sh"
+                TEST_TARGET_FRAMEWORK=netstandard2.1 TEST_PUBLISH_DIR="Tests/Debug/mono/$1" sh "Tests/$1/run.sh"
+              fi
+            }
+            run_suite CallbackTests
+            run_suite OpenFlagsTests
             kldload -n fusefs
             test -c /dev/fuse
-            TEST_TARGET_FRAMEWORK=net10.0 sh Tests/LiveTests/run.sh
-            TEST_PUBLISH_DIR=Tests/Debug/mono/LiveTests sh Tests/LiveTests/run.sh
+            run_suite LiveTests

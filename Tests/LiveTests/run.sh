@@ -56,6 +56,9 @@ elif [ -n "${ARMHF_LIBRARY_PATH:-}" ]; then
     if [ -n "${QEMU_ARM:-}" ]; then
         set -- "$QEMU_ARM" "$@"
     fi
+elif [ -n "${TEST_PUBLISH_DIR:-}" ]; then
+    publish=$(cd -P "$TEST_PUBLISH_DIR" && pwd)
+    set -- "${DOTNET:-dotnet}" "$publish/FuseDotNet.LiveTests.dll"
 else
     dotnet=${DOTNET:-dotnet}
     "$dotnet" build Tests/LiveTests/FuseDotNet.LiveTests.csproj -c Debug -f "$target" -p:TargetFrameworks="$target"

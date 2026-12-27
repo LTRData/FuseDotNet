@@ -15,7 +15,7 @@ dotnet build FuseDotNet/FuseDotNet.csproj -c Release -p:GeneratePackageOnBuild=f
 dotnet build MirrorFs/MirrorFs.csproj -c Debug
 ```
 
-MirrorFs uses native file descriptors on all target frameworks. On Linux it uses [`statx`](https://man7.org/linux/man-pages/man2/statx.2.html) for path and handle attributes (Linux 4.11, glibc 2.28). FreeBSD x64 uses `stat` and `fstat`.
+MirrorFs uses native file descriptors on all target frameworks. On Linux it uses [`statx`](https://man7.org/linux/man-pages/man2/statx.2.html) for path and handle attributes (Linux 4.11, glibc 2.28). FreeBSD x64 and ARM64 use `stat` and `fstat`.
 
 On Linux i386 and ARM32, MirrorFs uses the time64 timestamp setters introduced in glibc 2.34. When those entry points are missing, it calls `utimensat_time64` directly for both paths and open descriptors. Only `ENOSYS` selects the older time32 setters, which return `EOVERFLOW` for out-of-range seconds.
 
@@ -43,9 +43,33 @@ The [platform workflow](.github/workflows/platform-tests.yml) adds the following
 - Each release also supplies the headers for [compile-time layout checks](Tests/CallbackTests/layout32.c) using Linux i386 and ARM32 cross-compilers.
 - Debian armhf containers run both [ARM32 suites](#arm32-runtime-checks) under Mono on Debian 11, 12 and 13. Debian 12 and 13 also run .NET 10 and 11. All jobs run [ARM32 live mounts](Tests/LiveTests/README.md#arm32-on-a-64-bit-linux-host) with the host's mount helper and C client.
 - Debian 11, 12 and 13 i386 containers run the [Mono library checks](#mono-library-checks) and supply the runtime for [i386 live mounts](Tests/LiveTests/README.md#i386-mono-on-an-x64-linux-host) on x64 hosts. All three use their packaged time32 libfuse. Debian 12 and 13 also run with a private time64 build of libfuse 3.17.2. The packages exercise both the compact and padded file information layouts.
-- A FreeBSD 15 amd64 VM runs both shim suites and the [FreeBSD live mount test](Tests/LiveTests/README.md#freebsd) on .NET 10 and Mono. Install `dotnet`, `mono6.8`, `fusefs-libs3` and `pkgconf` from the latest package branch. Only the live test needs the `fusefs` kernel module and mount permissions.
+- FreeBSD 15 amd64 and arm64 VMs run both shim suites and the [FreeBSD live mount test](Tests/LiveTests/README.md#freebsd) on .NET 10. The amd64 VM also runs all three on Mono 6.8. Install `dotnet`, `fusefs-libs3` and `pkgconf` from the latest package branch, plus `mono6.8` on amd64. Only the live test needs the `fusefs` kernel module and mount permissions.
 
 For live tests, use a disposable backing directory and mount point with appropriate FUSE permissions; MirrorFs can modify backing data. Unmount before releasing resources. Test concurrency where relevant and record host OS, architecture, native libfuse version and runtime. A native shim pass is not live filesystem qualification.
+
+## FreeBSD ARM64
+
+The [VM action](https://github.com/vmactions/freebsd-vm#6-select-architecture) runs the `aarch64` guest under QEMU on an x64 runner. To reduce work under emulation, CI publishes the managed assemblies on the host. The guest compiles the native shims and live client with its own headers and runs all tests against its own kernel and libfuse.
+
+On the build host, run the following from the repository root.
+
+```sh
+for suite in CallbackTests OpenFlagsTests LiveTests; do
+    dotnet publish "Tests/$suite/FuseDotNet.$suite.csproj" -c Debug -f net10.0 \
+        -p:TargetFrameworks=net10.0 -r freebsd-arm64 --self-contained false \
+        -p:UseAppHost=false -o "Tests/Debug/freebsd-arm64/$suite"
+done
+```
+
+Copy `Tests` including `Tests/Debug/freebsd-arm64` to the guest. Run the shim suites from the directory containing `Tests`.
+
+```sh
+for suite in CallbackTests OpenFlagsTests; do
+    TEST_TARGET_FRAMEWORK=net10.0 TEST_PUBLISH_DIR="Tests/Debug/freebsd-arm64/$suite" sh "Tests/$suite/run.sh"
+done
+```
+
+The FreeBSD 15 arm64 package repository currently offers Mono 5.20, which lacks the .NET Standard 2.1 support required by the Mono suites.
 
 ## ARM32 runtime checks
 

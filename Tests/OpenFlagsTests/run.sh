@@ -54,7 +54,11 @@ if [ "$target_framework" = netstandard2.1 ]; then
             ;;
     esac
 elif [ -n "${TEST_PUBLISH_DIR:-}" ]; then
-    "$TEST_PUBLISH_DIR/FuseDotNet.OpenFlagsTests"
+    if [ -f "$TEST_PUBLISH_DIR/FuseDotNet.OpenFlagsTests" ]; then
+        "$TEST_PUBLISH_DIR/FuseDotNet.OpenFlagsTests"
+    else
+        "${DOTNET:-dotnet}" "$TEST_PUBLISH_DIR/FuseDotNet.OpenFlagsTests.dll"
+    fi
 else
     "${DOTNET:-dotnet}" run --project Tests/OpenFlagsTests/FuseDotNet.OpenFlagsTests.csproj \
         -c Debug -f "$target_framework" -p:TargetFrameworks="$target_framework"
