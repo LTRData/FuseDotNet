@@ -16,6 +16,8 @@ All three runtimes check the errors for a missing append target without `O_CREAT
 
 On Mono an additional check extends an unlinked sparse file beyond 4 GiB, appends two bytes, verifies the size and reads the bytes back at the original end of the file. This guards against 32-bit offset limits in Mono.Posix seek and truncate operations on i386.
 
+The Mono suite also uses [a separate C helper](time64.c) to set access and modification times on an open, unlinked file. Only that helper requests 64-bit `time_t`, leaving the libfuse shim's native ABI unchanged. The test verifies seconds and nanoseconds at the 2038 boundary and in 2100. On i386 it checks that native conversion reports `EOVERFLOW` for out-of-range values. A wrapped date would incorrectly pass the range check.
+
 All three runtimes use native `UTIME_NOW` and `UTIME_OMIT` values to exercise every combination of current, omitted and explicit access/modification times. They verify that omitted timestamps remain unchanged and that a request setting both timestamps to now uses one current-time value.
 
 No mount or root privileges are required. The script also works on FreeBSD with a compatible .NET 10 installation and libfuse headers. `DOTNET` may specify the SDK executable, and `FUSE_CFLAGS` may select a different header installation. These checks do not perform a live kernel FUSE mount.

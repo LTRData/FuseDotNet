@@ -14,10 +14,13 @@ if printf '%s\n' '#define FUSE_USE_VERSION 31' '#include <fuse.h>' \
     | cc -D_FILE_OFFSET_BITS=64 $cflags -x c -fsyntax-only - 2>/dev/null; then
     cflags="$cflags -DHAVE_PARALLEL_DIRECT_WRITES"
 fi
-cc -Wall -Wextra -Werror -D_FILE_OFFSET_BITS=64 -fPIC -shared \
-    $cflags \
-    Tests/OpenFlagsTests/native.c -o "$native_dir/libopen_flags_tests.so"
 target_framework=${TEST_TARGET_FRAMEWORK:-net10.0}
+set -- Tests/OpenFlagsTests/native.c
+if [ "$target_framework" = netstandard2.1 ]; then
+    set -- "$@" Tests/OpenFlagsTests/time64.c
+fi
+cc -Wall -Wextra -Werror -D_FILE_OFFSET_BITS=64 -fPIC -shared \
+    $cflags "$@" -o "$native_dir/libopen_flags_tests.so"
 export LD_LIBRARY_PATH="$native_dir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 if [ "$target_framework" = netstandard2.1 ]; then
     mono "${TEST_PUBLISH_DIR:?Set TEST_PUBLISH_DIR to the published Mono test directory}/FuseDotNet.OpenFlagsTests.dll"

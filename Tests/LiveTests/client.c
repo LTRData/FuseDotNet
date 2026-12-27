@@ -2,7 +2,9 @@
 #include <assert.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
@@ -39,6 +41,20 @@ int main(int argc, char **argv)
     assert(memcmp(bytes, "ab", 2) == 0);
     assert(close(fd) == 0);
     puts("PASS: ftruncate and fstat after replacement and unlink");
+
+    const char *i386 = getenv("REQUIRE_I386_ON_X64");
+    if (i386 && strcmp(i386, "1") == 0) {
+        // The host can set a timestamp that the i386 FUSE stat cannot return.
+        // Look up a fresh name so the result cannot come from cached attributes.
+        int backing = open("backing/time64", O_CREAT | O_EXCL | O_WRONLY, 0600);
+        assert(backing >= 0);
+        const struct timespec times[] = { { 0, UTIME_OMIT }, { INT32_MAX + 1LL, 0 } };
+        assert(futimens(backing, times) == 0);
+        assert(close(backing) == 0);
+        assert(stat("mount/time64", &attr) == -1 && errno == EOVERFLOW);
+        assert(unlink("backing/time64") == 0);
+        puts("PASS: i386 lookup reports EOVERFLOW for a timestamp beyond 2038");
+    }
 
     fd = open("mount/append", O_RDWR | O_APPEND);
     assert(fd >= 0);

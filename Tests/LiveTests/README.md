@@ -58,6 +58,12 @@ positive mapping check to skip when the capability is absent. Both jobs require
 native append, open-file attributes, truncation, reading after unlink and mapping
 rejection. The server uses MirrorFs's own append and attribute implementations.
 
+With `REQUIRE_I386_ON_X64=1`, the x64 client sets a backing file's modification time
+to the first second beyond signed 32-bit time. Looking up the fresh name through the
+mount must return `EOVERFLOW`. The [open flags suite](../OpenFlagsTests/README.md)
+checks the handle overload separately because Linux can request attributes by path
+even for an open file.
+
 ### ARM32 on a 64-bit Linux host
 
 The [ARM32 jobs](../../.github/workflows/platform-tests.yml) publish the server for

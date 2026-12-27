@@ -47,69 +47,23 @@ internal class MirrorFsOperations(string basePath) : IFuseOperations
 
     public PosixResult GetAttr(ReadOnlyNativeMemory<byte> fileNamePtr, out FuseFileStat stat, ref FuseFileInfo fileInfo)
     {
-        stat = default;
         if (fileInfo.Context is FileStream stream)
         {
             lock (stream)
             {
-                var handle = stream.SafeFileHandle;
-#if NETSTANDARD2_1
-                return NativeMethods.GetAttr(handle, out stat);
-#else
-                stat.st_size = stream.Length;
-                stat.st_birthtim = File.GetCreationTimeUtc(handle);
-                stat.st_mtim = File.GetLastWriteTimeUtc(handle);
-                stat.st_ctim = stat.st_mtim;
-                stat.st_atim = File.GetLastAccessTimeUtc(handle);
-                stat.st_mode = File.GetAttributes(handle).ToPosixFileMode();
-                return PosixResult.Success;
-#endif
+                return NativeMethods.GetAttr(stream, out stat);
             }
         }
 
         // OpenDir stores no handle. Only directory queries can use the path here.
+        stat = default;
         return fileInfo.Context is null && fileNamePtr.Length > 0 && Directory.Exists(GetPath(fileNamePtr))
             ? GetAttr(fileNamePtr, out stat)
             : PosixResult.ENOTSUP;
     }
 
     public PosixResult GetAttr(ReadOnlyNativeMemory<byte> fileNamePtr, out FuseFileStat stat)
-    {
-        var path = GetPath(fileNamePtr);
-
-        if (File.Exists(path))
-        {
-            var info = new FileInfo(GetPath(fileNamePtr));
-            stat = new()
-            {
-                st_size = info.Length,
-                st_birthtim = info.CreationTimeUtc,
-                st_mtim = info.LastWriteTimeUtc,
-                st_ctim = info.LastWriteTimeUtc,
-                st_atim = info.LastAccessTimeUtc,
-                st_mode = info.Attributes.ToPosixFileMode()
-            };
-            return PosixResult.Success;
-        }
-        else if (Directory.Exists(path))
-        {
-            var info = new DirectoryInfo(GetPath(fileNamePtr));
-            stat = new()
-            {
-                st_birthtim = info.CreationTimeUtc,
-                st_mtim = info.LastWriteTimeUtc,
-                st_ctim = info.LastWriteTimeUtc,
-                st_atim = info.LastAccessTimeUtc,
-                st_mode = info.Attributes.ToPosixFileMode()
-            };
-            return PosixResult.Success;
-        }
-        else
-        {
-            stat = default;
-            return PosixResult.ENOENT;
-        }
-    }
+        => NativeMethods.GetAttr(GetPath(fileNamePtr), out stat);
 
     public void Init(ref FuseConnInfo fuse_conn_info, ref FuseConfig config)
         => writebackCache = fuse_conn_info.want.HasFlag(FuseCapabilities.WritebackCache);

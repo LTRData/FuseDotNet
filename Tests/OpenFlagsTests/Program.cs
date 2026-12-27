@@ -1,5 +1,8 @@
 using FuseDotNet;
 using FuseDotNet.Extensions;
+#if NETSTANDARD2_1
+using Microsoft.Win32.SafeHandles;
+#endif
 using MirrorFs;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -29,6 +32,7 @@ internal static class Program
             CheckConcurrentAppend(root);
 #if NETSTANDARD2_1
             CheckLargeAppend(root);
+            CheckOpenTimestamps(root);
 #endif
             CheckWriteback(root);
             CheckTimestamps(root);
@@ -321,6 +325,47 @@ internal static class Program
     }
 
 #if NETSTANDARD2_1
+    private static void CheckOpenTimestamps(string root)
+    {
+        using var operations = new MirrorFsOperations(root);
+        var info = Open(operations, "/time64", PosixOpenFlags.Create | PosixOpenFlags.ReadWrite, create: true);
+        var buffer = Marshal.AllocHGlobal(FuseFileStat.NativeStructSize);
+        try
+        {
+            // Change the timestamps after open. Mono itself can reject a new
+            // open of a file whose timestamps are already outside time32.
+            File.Delete(Path.Join(root, "time64"));
+            var handle = ((FileStream)info.Context!).SafeFileHandle;
+            foreach (var (access, modification) in new[]
+            {
+                (2147483646L, 2147483647L),
+                (2147483648L, 1700000000L),
+                (1700000000L, 4102444800L)
+            })
+            {
+                Equal(0, Native.SetFileTimes(handle, access, modification), "set 64-bit timestamps on open file");
+                Equal(PosixResult.Success, operations.GetAttr(default, out var stat, ref info), "open timestamp lookup");
+                Equal(new TimeSpec(access, 123456789), stat.st_atim, "open access timestamp");
+                Equal(new TimeSpec(modification, 987654321), stat.st_mtim, "open modification timestamp");
+                var exceedsTime32 = access > int.MaxValue || modification > int.MaxValue;
+                if (RuntimeInformation.ProcessArchitecture == Architecture.X86 && exceedsTime32)
+                {
+                    var error = Throws<PosixException>(() => stat.MarshalToNative(buffer), "timestamp exceeds i386 time32");
+                    Equal(LinuxResult.EOVERFLOW, error.NativeErrorCode, "time32 overflow reaches FUSE");
+                }
+                else if (Environment.Is64BitProcess || !exceedsTime32)
+                {
+                    stat.MarshalToNative(buffer);
+                }
+            }
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(buffer);
+            Close(operations, ref info);
+        }
+    }
+
     private static void CheckLargeAppend(string root)
     {
         // Mono.Posix seek and truncate reject offsets above 4 GiB on i386.
@@ -479,6 +524,10 @@ internal static class Program
 
     private static class Native
     {
+#if NETSTANDARD2_1
+        [DllImport("open_flags_tests", EntryPoint = "set_file_times", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int SetFileTimes(SafeFileHandle fd, long access, long modification);
+#endif
         [DllImport("open_flags_tests", EntryPoint = "file_info_size", CallingConvention = CallingConvention.Cdecl)]
         internal static extern nuint FileInfoSize();
         [DllImport("open_flags_tests", EntryPoint = "set_option", CallingConvention = CallingConvention.Cdecl)]

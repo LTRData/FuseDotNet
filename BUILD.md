@@ -86,7 +86,9 @@ done
 
 CI sets `REQUIRE_I386_ON_X64=1` to verify that the callback tests and [live server](Tests/LiveTests/README.md#i386-mono-on-an-x64-linux-host) run as x86 processes with four-byte pointers on an x64 OS. The native `stat` and `statvfs` layouts must match the process. All three Mono suites exercise the library's `netstandard2.1` build. Release builds still compile and package `net48`.
 
-The [MirrorFs tests](Tests/OpenFlagsTests/README.md) cover native append, open-file attributes, writeback caching and timestamp updates on Mono. The Mono run also requires a temporary filesystem that supports sparse files larger than 4 GiB.
+MirrorFs on Mono requires [`statx`](https://man7.org/linux/man-pages/man2/statx.2.html) through libc for path and handle attributes. Linux introduced it in 4.11 and glibc in 2.28. This keeps timestamps in 64-bit seconds until the wrapper checks the native FUSE time range. On i386, Mono itself can still reject opening a file whose timestamps already exceed that range.
+
+The [MirrorFs tests](Tests/OpenFlagsTests/README.md) cover native append, open-file attributes, writeback caching and timestamp updates on Mono. They need a temporary filesystem supporting sparse files larger than 4 GiB and nanosecond timestamps through 2100. The i386 test fixture requires libc headers with `_TIME_BITS=64` support.
 
 To publish and run the sample itself on i386, use
 
