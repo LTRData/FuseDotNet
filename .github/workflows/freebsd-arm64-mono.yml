@@ -2,12 +2,6 @@ name: FreeBSD ARM64 Mono experiment
 
 on:
   workflow_dispatch:
-  # Bootstrap the experiment on PR #19 before workflow_dispatch is available.
-  push:
-    branches: [feat/fuse3-callbacks]
-    paths:
-      - '.github/workflows/freebsd-arm64-mono.yml'
-      - '.github/scripts/freebsd-arm64-mono.sh'
 
 permissions:
   contents: read

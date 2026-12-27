@@ -69,7 +69,13 @@ for suite in CallbackTests OpenFlagsTests; do
 done
 ```
 
-The FreeBSD 15 arm64 package repository currently offers Mono 5.20, which lacks the .NET Standard 2.1 support required by the Mono suites.
+### Manual Mono 6.8 experiment
+
+The FreeBSD 15 arm64 package repository currently offers Mono 5.20, which lacks the .NET Standard 2.1 support required by the Mono suites. To run both shim suites and the live mount on Mono 6.8, select **Actions → FreeBSD ARM64 Mono experiment → Run workflow**. The [workflow](.github/workflows/freebsd-arm64-mono.yml) runs separately from the regular platform checks because compiling Mono under QEMU is slow.
+
+Each run publishes fresh test assemblies with `sh Tests/publish-mono.sh freebsd-arm64` and boots a new guest. On a cache miss, the guest builds the native SGen runtime and helpers from the pinned `lang/mono6.8` port. It extracts only the portable DLLs from the matching FreeBSD amd64 package. This test runtime omits the compiler and BTLS provider.
+
+The cache key includes the guest release, architecture, ports revision and [build script](.github/scripts/freebsd-arm64-mono.sh) hash. The job summary reports whether the runtime came from cache and how long setup and testing took.
 
 ## ARM32 runtime checks
 
