@@ -19,6 +19,32 @@ int open_flag_value(unsigned int index)
     return index < sizeof(values) / sizeof(values[0]) ? values[index] : -1;
 }
 
+size_t file_info_size(void) { return sizeof(struct fuse_file_info); }
+
+// C bit-fields cannot be addressed with offsetof. Set one named member at a time.
+int set_option(struct fuse_file_info *info, unsigned int bit)
+{
+    switch (bit) {
+    case 0: info->writepage = 1; break;
+    case 1: info->direct_io = 1; break;
+    case 2: info->keep_cache = 1; break;
+    case 3: info->flush = 1; break;
+    case 4: info->nonseekable = 1; break;
+    case 5: info->flock_release = 1; break;
+#if FUSE_MINOR_VERSION >= 5
+    case 6: info->cache_readdir = 1; break;
+#endif
+#if FUSE_MINOR_VERSION >= 11
+    case 7: info->noflush = 1; break;
+#endif
+#ifdef HAVE_PARALLEL_DIRECT_WRITES
+    case 8: info->parallel_direct_writes = 1; break;
+#endif
+    default: return 0;
+    }
+    return 1;
+}
+
 int get_direct_io(const struct fuse_file_info *info) { return info->direct_io; }
 void set_flush(struct fuse_file_info *info) { info->flush = 1; }
 

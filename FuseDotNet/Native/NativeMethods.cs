@@ -26,6 +26,9 @@ internal static class NativeMethods
 
     private const string LIB_C = "libc";
 
+    [DllImport(LIB_FUSE, EntryPoint = "fuse_pkgversion", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    internal static extern nint FusePackageVersion();
+
     /// <summary>
     /// Mount a new Fuse Volume.
     /// This function block until the device is unmounted.

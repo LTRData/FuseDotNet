@@ -7,8 +7,15 @@ native_dir=$(mktemp -d "$PWD/Tests/Debug/native.XXXXXX")
 trap 'rm -rf "$native_dir"' EXIT HUP INT TERM
 
 # FUSE_CFLAGS can select headers from a non-system libfuse installation.
+# The minor version alone cannot distinguish the 3.14.0 and 3.14.1 bitfields.
+cflags=${FUSE_CFLAGS:-$(pkg-config --cflags fuse3)}
+if printf '%s\n' '#define FUSE_USE_VERSION 31' '#include <fuse.h>' \
+    'struct fuse_file_info fi = { .parallel_direct_writes = 1 };' \
+    | cc -D_FILE_OFFSET_BITS=64 $cflags -x c -fsyntax-only - 2>/dev/null; then
+    cflags="$cflags -DHAVE_PARALLEL_DIRECT_WRITES"
+fi
 cc -Wall -Wextra -Werror -D_FILE_OFFSET_BITS=64 -fPIC -shared \
-    ${FUSE_CFLAGS:-$(pkg-config --cflags fuse3)} \
+    $cflags \
     Tests/OpenFlagsTests/native.c -o "$native_dir/libopen_flags_tests.so"
 target_framework=${TEST_TARGET_FRAMEWORK:-net10.0}
 LD_LIBRARY_PATH="$native_dir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \

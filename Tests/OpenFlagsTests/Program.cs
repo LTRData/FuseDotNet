@@ -14,6 +14,7 @@ internal static class Program
     private static void Main()
     {
         CheckFlags();
+        CheckFileOptions();
         CheckModes();
         var root = Path.Combine(Path.GetTempPath(), $"fusedotnet-{Guid.NewGuid():N}");
         Directory.CreateDirectory(root);
@@ -87,6 +88,37 @@ internal static class Program
         {
             Equal(FileShare.Read | FileShare.Delete, PosixOpenFlags.SharedLock.ToFileShare(), "shared lock");
             Equal(FileShare.Delete, PosixOpenFlags.ExclusiveLock.ToFileShare(), "exclusive lock");
+        }
+    }
+
+    private static unsafe void CheckFileOptions()
+    {
+        var length = checked((int)Native.FileInfoSize());
+        var buffer = new byte[length + 16];
+        fixed (byte* start = buffer)
+        {
+            ref var info = ref *(FuseFileInfo*)(start + 8);
+            for (var bit = 0; bit <= 8; bit++)
+            {
+                Array.Fill(buffer, (byte)0xA5);
+                // Keep an unknown high bit set and leave the padding and native tail poisoned.
+                *(uint*)(start + 12) = 0x80000000;
+                var before = buffer.ToArray();
+                var option = (FuseFileInfoOptions)(1u << bit);
+                if (Native.SetOption(ref info, (uint)bit) == 0)
+                {
+                    var copy = info;
+                    Throws<NotSupportedException>(() => copy.options = option, $"unsupported option {option}");
+                    continue;
+                }
+
+                Equal(option, info.options, $"read native {option}");
+                var native = buffer.ToArray();
+                info.options = FuseFileInfoOptions.none;
+                Equal(true, buffer.SequenceEqual(before), $"clear only {option}");
+                info.options |= option;
+                Equal(true, buffer.SequenceEqual(native), $"write only {option}");
+            }
         }
     }
 
@@ -311,6 +343,10 @@ internal static class Program
 
     private static class Native
     {
+        [DllImport("open_flags_tests", EntryPoint = "file_info_size", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern nuint FileInfoSize();
+        [DllImport("open_flags_tests", EntryPoint = "set_option", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int SetOption(ref FuseFileInfo info, uint bit);
         [DllImport("open_flags_tests", EntryPoint = "get_direct_io", CallingConvention = CallingConvention.Cdecl)]
         internal static extern int GetDirectIo(ref FuseFileInfo info);
         [DllImport("open_flags_tests", EntryPoint = "set_flush", CallingConvention = CallingConvention.Cdecl)]

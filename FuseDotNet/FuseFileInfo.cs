@@ -1,4 +1,5 @@
-﻿using System;
+﻿using FuseDotNet.Native;
+using System;
 using System.IO;
 using System.Runtime.InteropServices;
 
@@ -6,8 +7,9 @@ using System.Runtime.InteropServices;
 
 namespace FuseDotNet;
 
+/// <summary>File-specific FUSE options, independent of the loaded library's bitfield order.</summary>
 [Flags]
-public enum FuseFileInfoOptions : long
+public enum FuseFileInfoOptions : uint
 {
     none = 0x0,
 
@@ -47,47 +49,89 @@ public enum FuseFileInfoOptions : long
     /** Can be filled in by open, to indicate that flush is not needed
 	    on close. */
     noflush = 0x80,
+
+    /// <summary>Allow parallel direct writes on this file (libfuse 3.14.1 or later).</summary>
+    parallel_direct_writes = 0x100
 }
 
-/// <summary>
-/// %Fuse file information on the current operation.
-/// </summary>
-/// <remarks>
-/// This class cannot be instantiated in C#, it is created by the kernel %Fuse driver.
-/// This is the same structure as <c>fileInfo</c> (fuse_common.h) in the C version of Fuse.
-/// </remarks>
-[StructLayout(LayoutKind.Sequential)]
+/// <summary>File information borrowed from libfuse for the duration of a callback.</summary>
+/// <remarks>Only the prefix through poll_events is exposed. Never retain a reference after return.</remarks>
+[StructLayout(LayoutKind.Sequential, Pack = 4)]
 public struct FuseFileInfo
 {
-    static unsafe FuseFileInfo()
+    /** Open flags. Available in open(), create() and release(). */
+    public readonly PosixOpenFlags flags;
+
+    private uint nativeOptions;
+    private readonly uint padding2;
+    private readonly uint padding3;
+
+    /// <summary>Per-file options. Unrecognized native bits are left untouched.</summary>
+    /// <exception cref="NotSupportedException">The loaded libfuse does not support a requested option.</exception>
+    public FuseFileInfoOptions options
     {
-        switch (RuntimeInformation.OSArchitecture)
+        readonly get
         {
-            case Architecture.X86:
-                if (sizeof(FuseFileInfo) != 32)
-                {
-                    throw new PlatformNotSupportedException($"Invalid packing of structure FuseFileInfo. Should be 32 bytes, is {sizeof(FuseFileInfo)} bytes");
-                }
+            var bits = nativeOptions & Layout.Mask;
+            // 3.14.1–3.16 inserted parallel_direct_writes before flush instead of after noflush.
+            return (FuseFileInfoOptions)(Layout.Shifted
+                ? (bits & 7) | ((bits & 8) << 5) | ((bits & 0x1F0) >> 1)
+                : bits);
+        }
+        set
+        {
+            var bits = (uint)value;
+            if ((bits & ~Layout.Mask) != 0)
+            {
+                throw new NotSupportedException($"Unsupported file options for libfuse {Layout.Version}: {value}");
+            }
 
-                break;
-
-            case Architecture.X64 or Architecture.Arm or Architecture.Arm64:
-                if (sizeof(FuseFileInfo) != 40)
-                {
-                    throw new PlatformNotSupportedException($"Invalid packing of structure FuseFileInfo. Should be 40 bytes, is {sizeof(FuseFileInfo)} bytes");
-                }
-
-                break;
-
-            default:
-                throw new PlatformNotSupportedException($"Current platform {RuntimeInformation.OSDescription} {RuntimeInformation.OSArchitecture} not supported by FuseDotNet library");
+            var mapped = Layout.Shifted
+                ? (bits & 7) | ((bits & 0x100) >> 5) | ((bits & 0xF8) << 1)
+                : bits;
+            nativeOptions = (nativeOptions & ~Layout.Mask) | mapped;
         }
     }
 
-    /** Open flags.  Available in open() and release() */
-    public readonly PosixOpenFlags flags;
+    // fuse_version() omits the patch level, which is essential for distinguishing 3.14.0 and 3.14.1.
+    internal static class Layout
+    {
+        internal static readonly Version Version;
+        internal static readonly bool Shifted;
+        internal static readonly uint Mask;
+        internal static readonly bool Compact;
 
-    public FuseFileInfoOptions options;
+        private static Version GetVersion()
+        {
+#if NET5_0_OR_GREATER
+            if (!OperatingSystem.IsLinux() && !OperatingSystem.IsFreeBSD())
+            {
+                throw new PlatformNotSupportedException();
+            }
+#endif
+            var text = Marshal.PtrToStringAnsi(NativeMethods.FusePackageVersion());
+            if (!System.Version.TryParse(text?.Split('-', '+')[0], out var version) || version.Major != 3 || (version.Minor == 14 && version.Build < 0))
+            {
+                throw new PlatformNotSupportedException($"Unrecognized libfuse package version '{text}'.");
+            }
+
+            return version;
+        }
+
+        static Layout()
+        {
+            var version = GetVersion();
+            Version = version;
+            Shifted = version >= new Version(3, 14, 1) && version.Minor < 17;
+            Mask = version.Minor < 5 ? 0x3Fu
+                : version.Minor < 11 ? 0x7Fu
+                : version < new Version(3, 14, 1) ? 0xFFu
+                : 0x1FFu;
+            // On i386, 64-bit integers have four-byte alignment. Before 3.17 there
+            // was no explicit padding3 and fh started at byte 12 instead of 16.
+            Compact = RuntimeInformation.ProcessArchitecture == Architecture.X86 && version.Minor < 17;
+        }
+    }
 
     /** File handle.  May be filled in by filesystem in open().
         Available in all other file operations */
@@ -141,4 +185,3 @@ public struct FuseFileInfo
     public override readonly string ToString()
         => FormatProviders.FuseFormat($"{{Context = {Context}, Options = {options}, Flags = {flags}, FileHandle = 0x{fh:X}}}");
 }
-
