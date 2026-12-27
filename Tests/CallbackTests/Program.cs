@@ -44,6 +44,7 @@ internal static class Program
         operations.ThrowOnRename = true;
         Equal(-(int)PosixResult.EACCES, Native.invoke_rename(proxy.rename, 0), "exception translated at native boundary");
 
+        CheckCapabilities();
         CheckInit(new TestOperations());
         CheckUTime();
         CheckFileInfoDispatch();
@@ -192,11 +193,36 @@ internal static class Program
         }
     }
 
+    private static void CheckCapabilities()
+    {
+        (uint Bit, FuseCapabilities Flag)[] values =
+        [
+            (21, FuseCapabilities.HandleKillPrivV2),
+            (26, FuseCapabilities.ExpireOnly),
+            (27, FuseCapabilities.SetXAttrExt),
+            (28, FuseCapabilities.DirectIoAllowMmap),
+            (29, FuseCapabilities.Passthrough),
+            (30, FuseCapabilities.NoExportSupport),
+            (31, FuseCapabilities.OverIoUring),
+        ];
+
+        foreach (var (bit, flag) in values)
+        {
+            Equal(1u << (int)bit, (uint)flag, flag.ToString());
+            var native = Native.Capability(bit);
+            if (native != 0)
+            {
+                Equal(native, (uint)flag, $"native {flag}");
+            }
+        }
+    }
+
     private static unsafe void CheckInit(TestOperations operations)
     {
         var buffer = Enumerable.Repeat((byte)0xA5, checked((int)Native.config_size() + 16)).ToArray();
         var proxy = new FuseOperationProxy(operations, new NullLogger());
         var conn = new FuseConnInfo { max_write = 123 };
+        Native.SetCapable(ref conn, (1u << 28) | (1u << 31));
         fixed (byte* bufferPtr = buffer)
         {
             var ptr = bufferPtr + 8;
@@ -204,6 +230,7 @@ internal static class Program
             var before = buffer.ToArray();
             Equal((nint)0, Native.invoke_init(proxy.init, ref conn, (nint)ptr), "init private data");
             Equal(777u, conn.max_write, "connection write-back");
+            Equal(0x90000000u, Native.GetWant(ref conn), "only advertised bits requested, including bit 31");
             Equal(1, operations.InitCalls, "configured init dispatched exactly once");
             Equal(1.25, operations.InitialEntryTimeout, "existing native configuration received");
             Equal(1, ((FuseConfig*)ptr)->hard_remove, "hard_remove write-back");
@@ -226,6 +253,12 @@ internal static class Program
 
     private static class Native
     {
+        [DllImport("callback_tests", EntryPoint = "capability", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern uint Capability(uint bit);
+        [DllImport("callback_tests", EntryPoint = "set_capable", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern void SetCapable(ref FuseConnInfo info, uint bits);
+        [DllImport("callback_tests", EntryPoint = "get_want", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern uint GetWant(ref FuseConnInfo info);
         [DllImport("callback_tests", CallingConvention = CallingConvention.Cdecl)]
         internal static extern nuint config_size();
         [DllImport("callback_tests", EntryPoint = "invoke_metadata", CallingConvention = CallingConvention.Cdecl)]
@@ -289,6 +322,7 @@ internal static class Program
             InitCalls++;
             InitialEntryTimeout = config.entry_timeout;
             conn.max_write = 777;
+            conn.want |= conn.capable & (FuseCapabilities.DirectIoAllowMmap | FuseCapabilities.OverIoUring | FuseCapabilities.Passthrough);
             config.hard_remove = 1;
             config.attr_timeout = 0.5;
         }

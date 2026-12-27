@@ -105,7 +105,21 @@ public enum FuseCapabilities : uint
     ParallelDirOps = 1 << 18,
     PosixAcls = 1 << 19,
     HandleKillPriv = 1 << 20,
+    /// <summary>The filesystem handles privilege-bit clearing under the v2 rules.</summary>
+    HandleKillPrivV2 = 1u << 21,
     CacheSymlinks = 1 << 23,
     NoOpenDirSupport = 1 << 24,
     ExplicitInvalData = 1 << 25,
+    /// <summary>Supports expiring directory entries without invalidating them.</summary>
+    ExpireOnly = 1u << 26,
+    /// <summary>Supports extended setxattr requests.</summary>
+    SetXAttrExt = 1u << 27,
+    /// <summary>Allows shared memory mappings on files opened for direct I/O.</summary>
+    DirectIoAllowMmap = 1u << 28,
+    /// <summary>Supports directing I/O to a backing file.</summary>
+    Passthrough = 1u << 29,
+    /// <summary>Disables export through file handles.</summary>
+    NoExportSupport = 1u << 30,
+    /// <summary>Supports FUSE request transport through io_uring.</summary>
+    OverIoUring = 1u << 31,
 }

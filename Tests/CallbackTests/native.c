@@ -3,6 +3,37 @@
 #include <stddef.h>
 #include <sys/stat.h>
 
+uint32_t capability(unsigned int bit)
+{
+    switch (bit) {
+#ifdef FUSE_CAP_HANDLE_KILLPRIV_V2
+    case 21: return FUSE_CAP_HANDLE_KILLPRIV_V2;
+#endif
+#ifdef FUSE_CAP_EXPIRE_ONLY
+    case 26: return FUSE_CAP_EXPIRE_ONLY;
+#endif
+#ifdef FUSE_CAP_SETXATTR_EXT
+    case 27: return FUSE_CAP_SETXATTR_EXT;
+#endif
+#ifdef FUSE_CAP_DIRECT_IO_ALLOW_MMAP
+    case 28: return FUSE_CAP_DIRECT_IO_ALLOW_MMAP;
+#endif
+#ifdef FUSE_CAP_PASSTHROUGH
+    case 29: return FUSE_CAP_PASSTHROUGH;
+#endif
+#ifdef FUSE_CAP_NO_EXPORT_SUPPORT
+    case 30: return FUSE_CAP_NO_EXPORT_SUPPORT;
+#endif
+#ifdef FUSE_CAP_OVER_IO_URING
+    case 31: return FUSE_CAP_OVER_IO_URING;
+#endif
+    default: return 0;
+    }
+}
+
+void set_capable(struct fuse_conn_info *conn, uint32_t bits) { conn->capable = bits; }
+uint32_t get_want(const struct fuse_conn_info *conn) { return conn->want; }
+
 size_t config_size(void) { return sizeof(struct fuse_config); }
 size_t config_prefix_size(void)
 {
