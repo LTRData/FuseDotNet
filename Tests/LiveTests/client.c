@@ -43,15 +43,25 @@ int main(int argc, char **argv)
     fd = open("mount/append", O_RDWR | O_APPEND);
     assert(fd >= 0);
     assert(write(fd, "A", 1) == 1);
-    int external = open("backing/append", O_RDWR | O_APPEND);
-    assert(external >= 0);
-    assert(write(external, "B", 1) == 1);
-    assert(write(fd, "C", 1) == 1);
-    assert(pread(external, bytes, sizeof(bytes), 0) == 7);
-    assert(memcmp(bytes, "seedABC", 7) == 0);
-    assert(close(external) == 0);
+    if (strcmp(argv[1], "freebsd") == 0) {
+        // FreeBSD fusefs supplies the append offset and forwards only the
+        // access mode. Keep all writes visible to the kernel through the mount.
+        assert(lseek(fd, 0, SEEK_SET) == 0);
+        assert(write(fd, "B", 1) == 1);
+        assert(pread(fd, bytes, sizeof(bytes), 0) == 6);
+        assert(memcmp(bytes, "seedAB", 6) == 0);
+        puts("PASS: append uses the mounted file's end after seek");
+    } else {
+        int external = open("backing/append", O_RDWR | O_APPEND);
+        assert(external >= 0);
+        assert(write(external, "B", 1) == 1);
+        assert(write(fd, "C", 1) == 1);
+        assert(pread(external, bytes, sizeof(bytes), 0) == 7);
+        assert(memcmp(bytes, "seedABC", 7) == 0);
+        assert(close(external) == 0);
+        puts("PASS: native append preserves an external writer's data");
+    }
     assert(close(fd) == 0);
-    puts("PASS: native append preserves an external writer's data");
 
     fd = open("mount/map", O_RDWR);
     assert(fd >= 0);

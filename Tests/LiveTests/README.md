@@ -3,7 +3,7 @@
 Each run mounts a test-only MirrorFs subclass in the foreground with a disposable backing
 directory. The C client replaces an open file from outside the mount and unlinks another
 through the mount. It verifies the size with `fstat` after each `ftruncate`, reads through
-the unlinked handle and tests a shared mapping with `direct_io` set. A separate append
+the unlinked handle and tests a shared mapping with `direct_io` set. On Linux the append
 test interleaves writes through the mount with a write directly to the backing file.
 The script unmounts and removes its test data on exit. A failed unmount leaves the directory
 in place. Choose a writable, executable `TMPDIR` where the account can mount and unmount.
@@ -100,6 +100,12 @@ kldload -n fusefs
 TEST_TARGET_FRAMEWORK=net10.0 sh Tests/LiveTests/run.sh
 ```
 
-FreeBSD uses one mount. Its [kernel regression test](https://github.com/freebsd/freebsd-src/blob/188a89823921121b43c933fdee8060a1775d8dab/tests/sys/fs/fusefs/write.cc#L1161-L1202)
+FreeBSD uses one mount. Its FUSE driver [forwards only the access mode](https://github.com/freebsd/freebsd-src/blob/releng/15.2/sys/fs/fuse/fuse_file.h#L163-L178)
+and [selects the append offset in the kernel](https://github.com/freebsd/freebsd-src/blob/releng/15.2/sys/fs/fuse/fuse_io.c#L337-L338).
+The live client checks that a write after seeking to zero still appends. The
+[MirrorFs tests](../OpenFlagsTests/README.md) supply `O_APPEND` directly to the
+callback and check external file growth on FreeBSD too.
+
+The FreeBSD [kernel regression test](https://github.com/freebsd/freebsd-src/blob/188a89823921121b43c933fdee8060a1775d8dab/tests/sys/fs/fusefs/write.cc#L1161-L1202)
 expects a shared mapping to work when a file is opened with `direct_io`. The client must
 read the expected byte through the mapping without negotiating Linux's `DirectIoAllowMmap`.
