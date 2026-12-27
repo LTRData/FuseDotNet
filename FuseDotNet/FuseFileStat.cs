@@ -50,7 +50,7 @@ public struct FuseFileStat
                 NativeStructSize = sizeof(Linux32Time64FileStat.Arm);
             }
         }
-        else if (FuseHelper.IsFreeBsd && RuntimeInformation.ProcessArchitecture == Architecture.X64)
+        else if (FuseHelper.IsFreeBsd && RuntimeInformation.ProcessArchitecture is Architecture.X64 or Architecture.Arm64)
         {
             pMarshalToNative = (nint pNative, in FuseFileStat stat) => ((FreeBSDX64FileStat*)pNative)->Initialize(stat);
             NativeStructSize = sizeof(FreeBSDX64FileStat);

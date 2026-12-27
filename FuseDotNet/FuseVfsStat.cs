@@ -20,7 +20,7 @@ public struct FuseVfsStat
             pMarshalToNative = (nint pNative, in FuseVfsStat stat) => ((LinuxX86VfsStat*)pNative)->Initialize(stat);
             NativeStructSize = sizeof(LinuxX86VfsStat);
         }
-        else if (FuseHelper.IsFreeBsd && RuntimeInformation.ProcessArchitecture == Architecture.X64)
+        else if (FuseHelper.IsFreeBsd && RuntimeInformation.ProcessArchitecture is Architecture.X64 or Architecture.Arm64)
         {
             pMarshalToNative = (nint pNative, in FuseVfsStat stat) => ((FreeBSDX64VfsStat*)pNative)->Initialize(stat);
             NativeStructSize = sizeof(FreeBSDX64VfsStat);

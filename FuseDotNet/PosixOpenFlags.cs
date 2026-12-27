@@ -102,7 +102,7 @@ public readonly struct PosixOpenFlags(int value) : IEquatable<PosixOpenFlags>
                     throw new PlatformNotSupportedException($"Current process architecture {RuntimeInformation.ProcessArchitecture} not supported by FuseDotNet library");
             }
         }
-        else if (FuseHelper.IsFreeBsd && RuntimeInformation.ProcessArchitecture == Architecture.X64)
+        else if (FuseHelper.IsFreeBsd && RuntimeInformation.ProcessArchitecture is Architecture.X64 or Architecture.Arm64)
         {
             NonBlocking = 0x00000004;
             Append = 0x00000008;
