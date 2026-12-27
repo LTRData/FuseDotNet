@@ -215,7 +215,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/mono-$ARCH" libfuse
           docker run --rm -i --platform "$PLATFORM" -v "$GITHUB_WORKSPACE/Tests:/src/Tests:ro" -w /work \
             -v "$GITHUB_WORKSPACE/libfuse:/src/libfuse:ro" -v "$RUNNER_TEMP/mono-$ARCH:/mono" \
-            -e ARCH -e TEST_TARGET_FRAMEWORK -e REQUIRE_I386_ON_X64 -e I386_TIME_BITS -e ARM32_TIME_BITS \
+            -e ARCH -e TEST_TARGET_FRAMEWORK -e REQUIRE_I386_ON_X64 -e I386_TIME_BITS -e ARM32_TIME_BITS -e QEMU_ARM \
             "$IMAGE" sh -eu <<'DEBIAN'
           test "$(dpkg --print-architecture)" = "$ARCH"
           getconf GNU_LIBC_VERSION
@@ -225,8 +225,9 @@ jobs:
             printf '%s\n' 'deb http://archive.debian.org/debian bullseye main' \
               'deb http://archive.debian.org/debian-security bullseye-security main' >/etc/apt/sources.list
             export REQUIRE_LEGACY_GLIBC=1
-            # Guest strace cannot use ptrace under QEMU user-mode emulation.
-            if [ "$ARCH" = i386 ]; then
+            if [ "$ARCH" = armhf ] && [ -n "${QEMU_ARM:-}" ]; then
+              echo "SKIP: utimensat_time64 ENOSYS injection requires ptrace, unavailable under QEMU user-mode emulation"
+            else
               export TEST_TIME64_ENOSYS=1
             fi
           fi
