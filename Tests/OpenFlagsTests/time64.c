@@ -1,5 +1,8 @@
 // Set timestamps independently of the time ABI used by the libfuse headers.
+#if defined(__linux__)
+#undef _TIME_BITS
 #define _TIME_BITS 64
+#endif
 #define _POSIX_C_SOURCE 200809L
 #include <fcntl.h>
 #include <stdint.h>

@@ -1,3 +1,4 @@
+#define _GNU_SOURCE
 #define _FILE_OFFSET_BITS 64
 #include <assert.h>
 #include <errno.h>
@@ -17,7 +18,38 @@ static off_t length(const char *path)
     return st.st_size;
 }
 
-static void check_future_open(const char *source, const char *path, int64_t seconds)
+static void check_mixed_writes(void)
+{
+    int first = open("mount/mixed", O_RDWR);
+    int second = open("mount/mixed", O_WRONLY | O_APPEND);
+    assert(first >= 0 && second >= 0);
+    assert(pwrite(first, "W", 1, 4) == 1);
+    assert(write(second, "Z", 1) == 1);
+    assert(close(second) == 0);
+    assert(close(first) == 0);
+}
+
+#ifdef __linux__
+static void check_allocation(void)
+{
+    int fd = open("mount/allocation", O_RDWR);
+    assert(fd >= 0);
+    assert(fallocate(fd, 0, 0, 1) == 0);
+    assert(length("backing/allocation") == 8);
+    assert(fallocate(fd, 0, 1024, 1024) == 0);
+    assert(length("backing/allocation") == 2048);
+    assert(close(fd) == 0);
+
+    fd = open("backing/allocation", O_RDONLY);
+    char bytes[8];
+    assert(fd >= 0 && read(fd, bytes, sizeof(bytes)) == 8);
+    assert(memcmp(bytes, "preserve", 8) == 0);
+    assert(close(fd) == 0);
+    puts("PASS: fallocate preserves existing data and extends beyond EOF");
+}
+#endif
+
+static void check_future_open(const char *source, const char *path, int64_t seconds, int time32)
 {
     // Use a fresh name for each lookup to keep cached attributes out of the test.
     int backing = open(source, O_CREAT | O_EXCL | O_RDWR, 0600);
@@ -26,10 +58,9 @@ static void check_future_open(const char *source, const char *path, int64_t seco
     const struct timespec times[] = { { 0, UTIME_OMIT }, { seconds, 123456789 } };
     assert(futimens(backing, times) == 0);
 
-    const char *bits = getenv("I386_TIME_BITS");
     int fd = open(path, O_RDWR);
     struct stat attr;
-    if (bits && strcmp(bits, "64") == 0) {
+    if (!time32) {
         assert(fd >= 0);
         char bytes[8];
         assert(pread(fd, bytes, sizeof(bytes), 0) == 4 && memcmp(bytes, "seed", 4) == 0);
@@ -43,11 +74,11 @@ static void check_future_open(const char *source, const char *path, int64_t seco
         assert(pread(fd, bytes, sizeof(bytes), offset) == 1 && bytes[0] == 'Z');
         assert(ftruncate(fd, offset) == 0 && length(source) == offset);
         assert(close(fd) == 0);
-        puts("PASS: i386 time64 open, precise mtime and I/O beyond 4 GiB");
+        puts("PASS: time64 open, precise mtime and I/O beyond 4 GiB");
     } else {
         assert(fd == -1 && errno == EOVERFLOW);
         assert(stat(path, &attr) == -1 && errno == EOVERFLOW);
-        puts("PASS: i386 time32 lookup reports EOVERFLOW before open");
+        puts("PASS: time32 lookup reports EOVERFLOW before open");
     }
     assert(close(backing) == 0);
     assert(unlink(source) == 0);
@@ -78,11 +109,22 @@ int main(int argc, char **argv)
     assert(close(fd) == 0);
     puts("PASS: ftruncate and fstat after replacement and unlink");
 
+    check_mixed_writes();
+#ifdef __linux__
+    check_allocation();
+#endif
+
+    // The host client is 64-bit even when the mounted server uses time32.
     const char *i386 = getenv("REQUIRE_I386_ON_X64");
+    const char *bits = getenv("ARM32_TIME_BITS");
     if (i386 && strcmp(i386, "1") == 0) {
-        check_future_open("backing/time2038", "mount/time2038", INT32_MAX + 1LL);
-        check_future_open("backing/time2100", "mount/time2100", 4102444800LL);
+        bits = getenv("I386_TIME_BITS");
+        if (!bits)
+            bits = "32";
     }
+    int time32 = bits && strcmp(bits, "32") == 0;
+    check_future_open("backing/time2038", "mount/time2038", INT32_MAX + 1LL, time32);
+    check_future_open("backing/time2100", "mount/time2100", 4102444800LL, time32);
 
     fd = open("mount/append", O_RDWR | O_APPEND);
     assert(fd >= 0);

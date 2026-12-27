@@ -85,6 +85,8 @@ for mode in $modes; do
     printf replacement > backing/replacement
     printf abcdef > backing/unlink
     printf seed > backing/append
+    printf seed > backing/mixed
+    printf preserve > backing/allocation
     printf M > backing/map
     truncate -s 4096 backing/map
     "$@" "$work/backing" "$work/mount" "$mode" > server.log 2>&1 &
@@ -102,6 +104,7 @@ for mode in $modes; do
     # Wait for the init callback before checking what the kernel advertised.
     timeout 10 stat mount/map >/dev/null
     cat server.log
+    ran_client=0
     if [ "$mode" = allow ] && grep -q 'capable=False' server.log; then
         if [ "${REQUIRE_DIRECT_IO_MMAP:-0}" = 1 ]; then
             echo "FAIL: kernel or libfuse does not advertise DirectIoAllowMmap" >&2
@@ -110,9 +113,15 @@ for mode in $modes; do
         echo "SKIP: kernel or libfuse does not advertise DirectIoAllowMmap"
     else
         timeout 20 ./client "$mode"
+        ran_client=1
     fi
     unmount_test
     wait "$pid"
     pid=
+    # Release can run after close returns. Check after both handles are gone.
+    if [ "$ran_client" = 1 ]; then
+        printf seedWZ | cmp - backing/mixed
+        echo "PASS: positioned write and append through separate handles survived release"
+    fi
     echo "PASS: unmounted and server exited ($mode)"
 done

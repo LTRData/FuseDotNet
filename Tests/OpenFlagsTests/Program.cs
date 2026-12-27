@@ -22,19 +22,19 @@ internal static class Program
         Directory.CreateDirectory(root);
         try
         {
-#if NETSTANDARD2_1
+            CheckMixedWrites(root);
+            CheckAllocation(root);
+            CheckPathMetadata(root);
+            CheckHandleMetadata(root);
             CheckFutureOpen(root);
             CheckNativeHandle(root);
-#endif
             CheckMirror(root);
             CheckRename(root);
             CheckTruncate(root);
             CheckNativeAppend(root);
             CheckConcurrentAppend(root);
-#if NETSTANDARD2_1
             CheckLargeAppend(root);
             CheckOpenTimestamps(root);
-#endif
             CheckWriteback(root);
             CheckTimestamps(root);
         }
@@ -170,12 +170,8 @@ internal static class Program
         Close(operations, ref info);
         Equal("seed", File.ReadAllText(path), "O_CREAT preserves contents");
         var exclusive = PosixOpenFlags.Create | PosixOpenFlags.CreateNew | PosixOpenFlags.Write;
-#if NETSTANDARD2_1
         var conflict = Throws<PosixException>(() => Open(operations, "/file", exclusive, create: true), "exclusive create fails");
         Equal(PosixResult.EEXIST, conflict.NativeErrorCode, "native exclusive create error");
-#else
-        _ = Throws<IOException>(() => Open(operations, "/file", exclusive, create: true), "exclusive create fails");
-#endif
         Equal("seed", File.ReadAllText(path), "exclusive failure preserves contents");
         info = Open(operations, "/file", PosixOpenFlags.CreateNew | PosixOpenFlags.Write);
         Close(operations, ref info);
@@ -249,8 +245,8 @@ internal static class Program
                 Equal(2L, stat.st_size, "attributes of open file");
                 Equal(FileAttributes.Normal.ToPosixFileMode(), stat.st_mode, "updated mode after unlink");
                 Write(operations, ref info, "abc", 2);
-                Equal(PosixResult.Success, operations.GetAttr(default, out stat, ref info), "attributes after buffered write without a path");
-                Equal(5L, stat.st_size, "open size includes buffered write");
+                Equal(PosixResult.Success, operations.GetAttr(default, out stat, ref info), "attributes after positioned write without a path");
+                Equal(5L, stat.st_size, "open size includes positioned write");
             }
             finally
             {
@@ -331,7 +327,137 @@ internal static class Program
         Equal(256, lines.Count(line => line == new string('B', 63)), "second writer records intact");
     }
 
-#if NETSTANDARD2_1
+    private static void CheckMixedWrites(string root)
+    {
+        using var operations = new MirrorFsOperations(root);
+        var path = Path.Join(root, "mixed");
+        File.WriteAllText(path, "seed");
+        var first = Open(operations, "/mixed", PosixOpenFlags.ReadWrite);
+        try
+        {
+            var second = Open(operations, "/mixed", PosixOpenFlags.Write | PosixOpenFlags.Append);
+            try
+            {
+                // Both writes must reach the backing file in order. A buffered
+                // first write can otherwise overwrite the append during release.
+                Write(operations, ref first, "W", 4);
+                Write(operations, ref second, "Z", 0);
+                Equal("seedWZ", File.ReadAllText(path), "positioned write visible to independent append");
+            }
+            finally
+            {
+                Close(operations, ref second);
+            }
+        }
+        finally
+        {
+            Close(operations, ref first);
+        }
+
+        Equal("seedWZ", File.ReadAllText(path), "release preserves both writes");
+    }
+
+    private static void CheckAllocation(string root)
+    {
+        using var operations = new MirrorFsOperations(root);
+        var path = Path.Join(root, "allocate");
+        File.WriteAllText(path, "preserve");
+        var info = Open(operations, "/allocate", PosixOpenFlags.Write);
+        try
+        {
+            var result = operations.FAllocate(default, 0, 0, 1, ref info);
+            Equal("preserve", File.ReadAllText(path), "allocating within a file must not truncate it");
+            if (result == PosixResult.ENOTSUP)
+            {
+                Console.WriteLine("SKIP: the backing filesystem does not support allocation");
+                return;
+            }
+
+            Equal(PosixResult.Success, result, "allocate within existing file");
+            Equal(PosixResult.Success, operations.FAllocate(default, 0, 1024, 1024, ref info), "allocate past EOF");
+            Equal(2048L, new FileInfo(path).Length, "allocation extends to offset plus length");
+            Equal("preserve", File.ReadAllText(path)[..8], "extension preserves original bytes");
+            Equal(PosixResult.EINVAL, operations.FAllocate(default, 0, 0, 0, ref info), "invalid allocation length");
+        }
+        finally
+        {
+            Close(operations, ref info);
+        }
+
+        Equal(PosixResult.EBADF, operations.FAllocate(default, 0, 0, 1, ref info), "allocation after release");
+    }
+
+    private static void CheckPathMetadata(string root)
+    {
+        using var operations = new MirrorFsOperations(root);
+        var path = Path.Join(root, "mode");
+        File.WriteAllText(path, "seed");
+        const string name = "/mode";
+        var ptr = Marshal.StringToCoTaskMemUTF8(name);
+        try
+        {
+            var file = FuseHelper.SpanFromIntPtr(ptr);
+            var access = new TimeSpec(2147483648L, 123456789);
+            var modification = new TimeSpec(4102444800L, 987654321);
+            Equal(PosixResult.Success, operations.ChMod(new(ptr, name.Length), PosixFileMode.OwnerRead), "chmod by path");
+            Equal(PosixResult.Success, operations.UTime(file, access, modification), "set future timestamps by path");
+            Equal(PosixResult.Success, operations.GetAttr(file, out var stat), "get path metadata");
+            Equal(FileAttributes.ReadOnly.ToPosixFileMode(), stat.st_mode, "read-only mode by path");
+            Equal(access, stat.st_atim, "path access time with nanoseconds");
+            Equal(modification, stat.st_mtim, "path modification time with nanoseconds");
+            Equal(PosixResult.Success, operations.ChMod(new(ptr, name.Length), PosixFileMode.OwnerReadWrite), "restore mode by path");
+            Equal(PosixResult.Success, operations.Truncate(file, 2), "truncate future-dated file by path");
+            // Truncation leaves the future access time intact. Reset it before
+            // using Mono's FileStream for an independent read of the backing file.
+            Equal(PosixResult.Success, operations.UTime(file, new(0, Native.utime_now()), new(0, Native.utime_omit())), "reset access time");
+            Equal("se", File.ReadAllText(path), "truncated contents");
+        }
+        finally
+        {
+            Marshal.FreeCoTaskMem(ptr);
+        }
+    }
+
+    private static void CheckHandleMetadata(string root)
+    {
+        using var operations = new MirrorFsOperations(root);
+        var path = Path.Join(root, "metadata");
+        File.WriteAllText(path, "original");
+        var info = Open(operations, "/metadata", PosixOpenFlags.ReadWrite);
+        try
+        {
+            File.Delete(path);
+            File.WriteAllText(path, "replacement");
+            var replacementTime = File.GetLastWriteTimeUtc(path);
+            var access = new TimeSpec(2147483648L, 123456789);
+            var modification = new TimeSpec(4102444800L, 987654321);
+            Equal(PosixResult.Success, operations.ChMod(default, PosixFileMode.OwnerRead, ref info), "chmod after unlink");
+            Equal(PosixResult.Success, operations.UTime(default, access, modification, ref info), "set times after unlink");
+            Equal(PosixResult.Success, operations.GetAttr(default, out var stat, ref info), "get metadata after unlink");
+            Equal(FileAttributes.ReadOnly.ToPosixFileMode(), stat.st_mode, "original file read-only");
+            Equal(access, stat.st_atim, "handle access time with nanoseconds");
+            Equal(modification, stat.st_mtim, "handle modification time with nanoseconds");
+
+            var omit = new TimeSpec(0, Native.utime_omit());
+            var now = new TimeSpec(0, Native.utime_now());
+            var before = DateTime.UtcNow.AddSeconds(-1);
+            Equal(PosixResult.Success, operations.UTime(default, omit, now, ref info), "handle UTIME_OMIT and UTIME_NOW");
+            Equal(PosixResult.Success, operations.GetAttr(default, out stat, ref info), "updated handle metadata");
+            Equal(access, stat.st_atim, "omitted handle timestamp");
+            var actual = stat.st_mtim.ToDateTime().UtcDateTime;
+            Equal(true, actual >= before && actual <= DateTime.UtcNow, "current handle timestamp");
+            Equal(replacementTime, File.GetLastWriteTimeUtc(path), "replacement timestamp unchanged");
+            Equal(false, File.GetAttributes(path).HasFlag(FileAttributes.ReadOnly), "replacement mode unchanged");
+        }
+        finally
+        {
+            Close(operations, ref info);
+        }
+
+        Equal(PosixResult.EBADF, operations.ChMod(default, PosixFileMode.OwnerRead, ref info), "chmod after release");
+        Equal(PosixResult.EBADF, operations.UTime(default, default, default, ref info), "set times after release");
+    }
+
     private static void CheckFutureOpen(string root)
     {
         const long offset = (1L << 32) + 7;
@@ -371,7 +497,7 @@ internal static class Program
         }
     }
 
-    private static void CheckNativeHandle(string root)
+    private static unsafe void CheckNativeHandle(string root)
     {
         using var operations = new MirrorFsOperations(root);
         var path = Path.Join(root, "handle");
@@ -384,10 +510,9 @@ internal static class Program
         var handle = (SafeHandle)info.Context!;
         try
         {
-            Equal(PosixResult.EBADF, operations.Read(default, default, 0, out var length, ref info), "read from write-only descriptor");
+            var value = (byte)0;
+            Equal(PosixResult.EBADF, operations.Read(default, new((nint)(&value), 1), 0, out var length, ref info), "read from write-only descriptor");
             Equal(0, length, "failed read transfers no bytes");
-            var allocation = operations.FAllocate(default, 0, 0, 1, ref info);
-            Equal(true, allocation == PosixResult.Success || allocation == PosixResult.ENOTSUP, "allocate within existing file");
         }
         finally
         {
@@ -395,7 +520,7 @@ internal static class Program
         }
 
         Equal(true, handle.IsClosed, "release closes native handle");
-        Equal("preserve", File.ReadAllText(path), "read-only failure and allocation preserve contents");
+        Equal("preserve", File.ReadAllText(path), "read-only failure preserves contents");
     }
 
     private static void CheckOpenTimestamps(string root)
@@ -456,7 +581,6 @@ internal static class Program
             Close(operations, ref info);
         }
     }
-#endif
 
     private static void CheckWriteback(string root)
     {
@@ -500,7 +624,8 @@ internal static class Program
                     File.SetLastWriteTimeUtc(path, initialMtime);
                     var previousAtime = File.GetLastAccessTimeUtc(path);
                     var previousMtime = File.GetLastWriteTimeUtc(path);
-                    var before = DateTime.UtcNow.AddMilliseconds(-1);
+                    // UTIME_NOW can use a coarse kernel clock.
+                    var before = DateTime.UtcNow.AddSeconds(-1);
                     Equal(0, (int)operations.UTime(FuseHelper.SpanFromIntPtr(ptr), atimes[i], mtimes[j]), "timestamp update result");
                     var after = DateTime.UtcNow;
                     var actualAtime = File.GetLastAccessTimeUtc(path);
@@ -594,7 +719,6 @@ internal static class Program
 
     private static class Native
     {
-#if NETSTANDARD2_1
         [DllImport("open_flags_tests", EntryPoint = "set_file_times", CallingConvention = CallingConvention.Cdecl)]
         internal static extern int SetFileTimes(SafeHandle fd, long access, long modification);
 
@@ -603,7 +727,7 @@ internal static class Program
 
         [DllImport("open_flags_tests", EntryPoint = "time_size", CallingConvention = CallingConvention.Cdecl)]
         internal static extern nuint TimeSize();
-#endif
+
         [DllImport("open_flags_tests", EntryPoint = "file_info_size", CallingConvention = CallingConvention.Cdecl)]
         internal static extern nuint FileInfoSize();
         [DllImport("open_flags_tests", EntryPoint = "set_option", CallingConvention = CallingConvention.Cdecl)]

@@ -15,6 +15,10 @@ dotnet build FuseDotNet/FuseDotNet.csproj -c Release -p:GeneratePackageOnBuild=f
 dotnet build MirrorFs/MirrorFs.csproj -c Debug
 ```
 
+MirrorFs uses native file descriptors on all target frameworks. On Linux it uses [`statx`](https://man7.org/linux/man-pages/man2/statx.2.html) for path and handle attributes (Linux 4.11, glibc 2.28). On 32-bit Linux it uses large-file functions and the time64 timestamp setters introduced in glibc 2.34. Older glibc versions can set timestamps within the time32 range. FreeBSD x64 uses `stat` and `fstat`. On either system a mounted lookup needs a time64 libfuse to return dates beyond 2038. A time32 mount reports `EOVERFLOW`.
+
+The [MirrorFs tests](Tests/OpenFlagsTests/README.md) need a temporary filesystem supporting sparse files larger than 4 GiB and nanosecond timestamps through 2100. The i386 and ARM32 fixtures require libc headers with `_TIME_BITS=64` support.
+
 ## Native callback regression checks
 
 ```sh
@@ -86,11 +90,7 @@ done
 
 CI sets `REQUIRE_I386_ON_X64=1` to verify that the callback tests and [live server](Tests/LiveTests/README.md#i386-mono-on-an-x64-linux-host) run as x86 processes with four-byte pointers on an x64 OS. The native `stat` and `statvfs` layouts must match the process. All three Mono suites exercise the library's `netstandard2.1` build. Release builds still compile and package `net48`.
 
-MirrorFs on Linux Mono uses libc's large-file functions and [`statx`](https://man7.org/linux/man-pages/man2/statx.2.html) for path and handle attributes. Linux introduced `statx` in 4.11 and glibc in 2.28. Native descriptors let MirrorFs open backing files dated beyond 2038. A mounted lookup also requires a libfuse with 64-bit time to return those dates. A time32 mount reports `EOVERFLOW`.
-
 For i386, set `I386_TIME_BITS=32` or `64` to check the expected ABI in tests. FuseDotNet detects the loaded library's layout independently. The [platform workflow](.github/workflows/platform-tests.yml) builds its private i386 libfuse with `-D_FILE_OFFSET_BITS=64 -D_TIME_BITS=64`. To test that build locally, use the same defines when compiling the shims, point `FUSE_CFLAGS` at its source and generated headers and set `LD_LIBRARY_PATH` to its library directory. Both shim scripts already define `_FILE_OFFSET_BITS=64`.
-
-The [MirrorFs tests](Tests/OpenFlagsTests/README.md) cover native append, open-file attributes, writeback caching and timestamp updates on Mono. They need a temporary filesystem supporting sparse files larger than 4 GiB and nanosecond timestamps through 2100. The i386 test fixture requires libc headers with `_TIME_BITS=64` support.
 
 To publish and run the sample itself on i386, use
 

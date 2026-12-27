@@ -5,6 +5,17 @@ directory. The C client replaces an open file from outside the mount and unlinks
 through the mount. It verifies the size with `fstat` after each `ftruncate`, reads through
 the unlinked handle and tests a shared mapping with `direct_io` set. On Linux the append
 test interleaves writes through the mount with a write directly to the backing file.
+The client also writes at EOF and appends through a separate handle. After unmount,
+the script checks that releasing both handles preserved both writes. Linux mounts
+exercise allocation within an existing file and beyond EOF.
+
+The 64-bit client creates files dated one second beyond the time32 limit and in
+2100. A fresh open and lookup must report `EOVERFLOW` on time32. On time64 the
+client opens the files, verifies exact modification times and contents, then writes,
+reads and truncates beyond 4 GiB. The [open flags suite](../OpenFlagsTests/README.md)
+checks handle-based metadata separately because a mounted client can trigger
+path-based queries even for an open file.
+
 The script unmounts and removes its test data on exit. A failed unmount leaves the directory
 in place. Choose a writable, executable `TMPDIR` where the account can mount and unmount.
 
@@ -58,14 +69,6 @@ Debian 12 ships libfuse 3.14.0. Set `REQUIRE_DIRECT_IO_MMAP=0` for that package 
 allow the positive mapping check to skip when the capability is absent. Both
 [private time64 builds](../../BUILD.md#mono-library-checks) and Debian 13's
 package require both mapping modes.
-
-With `REQUIRE_I386_ON_X64=1`, the x64 client creates files with modification times
-one second beyond the time32 limit and in 2100. A fresh open and lookup must
-report `EOVERFLOW` on time32. On time64 the client opens the files, verifies
-the exact modification times and contents, then writes, reads and truncates
-beyond 4 GiB. The [open flags suite](../OpenFlagsTests/README.md) checks
-the handle overload separately because Linux can request attributes by path
-even for an open file.
 
 ### ARM32 on a 64-bit Linux host
 

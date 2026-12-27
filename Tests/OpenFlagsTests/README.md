@@ -14,9 +14,9 @@ The [Mono build](../../BUILD.md#mono-library-checks) and .NET 10 and 11 run the 
 
 All three runtimes check the errors for a missing append target without `O_CREAT` and an existing file with `O_CREAT | O_EXCL`. Successful opens cover read/write append, creation and truncation with `O_APPEND`, external file growth and concurrent writes through separate handles. The writeback test verifies that the kernel can read through a write-only open and supply the write offset.
 
-The Mono suite checks native descriptor release, write-only access, read-only truncation errors and allocation within an existing file. It extends an unlinked sparse file beyond 4 GiB, appends two bytes and verifies the size and contents.
+The suite checks native descriptor release, write-only access, read-only truncation errors and allocation inside a file and beyond EOF. It verifies that a positioned write followed by an append through a second handle preserves both writes before and after release. It also extends an unlinked sparse file beyond 4 GiB, appends two bytes and verifies the size and contents.
 
-[A separate C helper](time64.c) sets timestamps with 64-bit `time_t` independently of the libfuse ABI. The Mono tests open existing files dated just past the 2038 cutoff and in 2100, verify nanoseconds, append and write at offsets beyond 4 GiB. They also set timestamps after unlink. Native conversion must report `EOVERFLOW` for timestamps outside the time32 range and preserve them on time64.
+[A separate C helper](time64.c) sets timestamps with 64-bit `time_t` independently of the libfuse ABI. All targets open existing files dated just past the 2038 cutoff and in 2100, verify nanoseconds, append and write at offsets beyond 4 GiB. They also update permissions and timestamps by path and by handle after unlink, checking that a replacement file stays unchanged. Native conversion must report `EOVERFLOW` for timestamps outside the time32 range and preserve them on time64.
 
 All three runtimes use native `UTIME_NOW` and `UTIME_OMIT` values to exercise every combination of current, omitted and explicit access/modification times. They verify that omitted timestamps remain unchanged and that a request setting both timestamps to now uses one current-time value.
 
