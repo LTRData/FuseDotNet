@@ -19,6 +19,7 @@ int open_flag_value(unsigned int index)
     return index < sizeof(values) / sizeof(values[0]) ? values[index] : -1;
 }
 
+size_t time_size(void) { return sizeof(time_t); }
 size_t file_info_size(void) { return sizeof(struct fuse_file_info); }
 
 // C bit-fields cannot be addressed with offsetof. Set one named member at a time.

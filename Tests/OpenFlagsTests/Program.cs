@@ -1,8 +1,5 @@
 using FuseDotNet;
 using FuseDotNet.Extensions;
-#if NETSTANDARD2_1
-using Microsoft.Win32.SafeHandles;
-#endif
 using MirrorFs;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -25,6 +22,10 @@ internal static class Program
         Directory.CreateDirectory(root);
         try
         {
+#if NETSTANDARD2_1
+            CheckFutureOpen(root);
+            CheckNativeHandle(root);
+#endif
             CheckMirror(root);
             CheckRename(root);
             CheckTruncate(root);
@@ -168,7 +169,13 @@ internal static class Program
         var info = Open(operations, "/file", PosixOpenFlags.Create | PosixOpenFlags.Write, create: true);
         Close(operations, ref info);
         Equal("seed", File.ReadAllText(path), "O_CREAT preserves contents");
-        _ = Throws<IOException>(() => Open(operations, "/file", PosixOpenFlags.Create | PosixOpenFlags.CreateNew | PosixOpenFlags.Write, create: true), "exclusive create fails");
+        var exclusive = PosixOpenFlags.Create | PosixOpenFlags.CreateNew | PosixOpenFlags.Write;
+#if NETSTANDARD2_1
+        var conflict = Throws<PosixException>(() => Open(operations, "/file", exclusive, create: true), "exclusive create fails");
+        Equal(PosixResult.EEXIST, conflict.NativeErrorCode, "native exclusive create error");
+#else
+        _ = Throws<IOException>(() => Open(operations, "/file", exclusive, create: true), "exclusive create fails");
+#endif
         Equal("seed", File.ReadAllText(path), "exclusive failure preserves contents");
         info = Open(operations, "/file", PosixOpenFlags.CreateNew | PosixOpenFlags.Write);
         Close(operations, ref info);
@@ -325,6 +332,72 @@ internal static class Program
     }
 
 #if NETSTANDARD2_1
+    private static void CheckFutureOpen(string root)
+    {
+        const long offset = (1L << 32) + 7;
+        using var operations = new MirrorFsOperations(root);
+        var path = Path.Join(root, "future");
+        File.WriteAllText(path, "seed");
+
+        foreach (var seconds in new[] { 2147483648L, 4102444800L })
+        {
+            Equal(0, Native.SetFutureMtime(path, seconds), "set future timestamp before open");
+            var info = Open(operations, "/future", PosixOpenFlags.ReadWrite);
+            try
+            {
+                Equal("seed", Read(operations, ref info), "read file dated beyond 2038");
+                Equal(PosixResult.Success, operations.GetAttr(default, out var stat, ref info), "future file attributes");
+                Equal(new TimeSpec(seconds, 987654321), stat.st_mtim, "open preserves future mtime");
+
+                var append = Open(operations, "/future", PosixOpenFlags.Write | PosixOpenFlags.Append);
+                try
+                {
+                    Write(operations, ref append, "A", 0);
+                }
+                finally
+                {
+                    Close(operations, ref append);
+                }
+
+                Equal("seedA", Read(operations, ref info), "native append after future open");
+                Write(operations, ref info, "XY", offset);
+                Equal("XY", Read(operations, ref info, offset), "positioned write beyond 4 GiB");
+                Equal(PosixResult.Success, operations.Truncate(default, 4, ref info), "restore seed");
+            }
+            finally
+            {
+                Close(operations, ref info);
+            }
+        }
+    }
+
+    private static void CheckNativeHandle(string root)
+    {
+        using var operations = new MirrorFsOperations(root);
+        var path = Path.Join(root, "handle");
+        File.WriteAllText(path, "preserve");
+        var invalid = Throws<PosixException>(() => Open(operations, "/handle", PosixOpenFlags.Read | PosixOpenFlags.Truncate),
+            "reject destructive read-only open");
+        Equal(PosixResult.EINVAL, invalid.NativeErrorCode, "read-only truncate rejected before open");
+
+        var info = Open(operations, "/handle", PosixOpenFlags.Write);
+        var handle = (SafeHandle)info.Context!;
+        try
+        {
+            Equal(PosixResult.EBADF, operations.Read(default, default, 0, out var length, ref info), "read from write-only descriptor");
+            Equal(0, length, "failed read transfers no bytes");
+            var allocation = operations.FAllocate(default, 0, 0, 1, ref info);
+            Equal(true, allocation == PosixResult.Success || allocation == PosixResult.ENOTSUP, "allocate within existing file");
+        }
+        finally
+        {
+            Close(operations, ref info);
+        }
+
+        Equal(true, handle.IsClosed, "release closes native handle");
+        Equal("preserve", File.ReadAllText(path), "read-only failure and allocation preserve contents");
+    }
+
     private static void CheckOpenTimestamps(string root)
     {
         using var operations = new MirrorFsOperations(root);
@@ -332,10 +405,8 @@ internal static class Program
         var buffer = Marshal.AllocHGlobal(FuseFileStat.NativeStructSize);
         try
         {
-            // Change the timestamps after open. Mono itself can reject a new
-            // open of a file whose timestamps are already outside time32.
             File.Delete(Path.Join(root, "time64"));
-            var handle = ((FileStream)info.Context!).SafeFileHandle;
+            var handle = (SafeHandle)info.Context!;
             foreach (var (access, modification) in new[]
             {
                 (2147483646L, 2147483647L),
@@ -348,12 +419,12 @@ internal static class Program
                 Equal(new TimeSpec(access, 123456789), stat.st_atim, "open access timestamp");
                 Equal(new TimeSpec(modification, 987654321), stat.st_mtim, "open modification timestamp");
                 var exceedsTime32 = access > int.MaxValue || modification > int.MaxValue;
-                if (RuntimeInformation.ProcessArchitecture == Architecture.X86 && exceedsTime32)
+                if (Native.TimeSize() == 4 && exceedsTime32)
                 {
-                    var error = Throws<PosixException>(() => stat.MarshalToNative(buffer), "timestamp exceeds i386 time32");
+                    var error = Throws<PosixException>(() => stat.MarshalToNative(buffer), "timestamp exceeds native time32");
                     Equal(LinuxResult.EOVERFLOW, error.NativeErrorCode, "time32 overflow reaches FUSE");
                 }
-                else if (Environment.Is64BitProcess || !exceedsTime32)
+                else
                 {
                     stat.MarshalToNative(buffer);
                 }
@@ -368,7 +439,6 @@ internal static class Program
 
     private static void CheckLargeAppend(string root)
     {
-        // Mono.Posix seek and truncate reject offsets above 4 GiB on i386.
         const long size = (1L << 32) + 7;
         using var operations = new MirrorFsOperations(root);
         var info = Open(operations, "/large", PosixOpenFlags.Create | PosixOpenFlags.Append | PosixOpenFlags.ReadWrite, create: true);
@@ -526,7 +596,13 @@ internal static class Program
     {
 #if NETSTANDARD2_1
         [DllImport("open_flags_tests", EntryPoint = "set_file_times", CallingConvention = CallingConvention.Cdecl)]
-        internal static extern int SetFileTimes(SafeFileHandle fd, long access, long modification);
+        internal static extern int SetFileTimes(SafeHandle fd, long access, long modification);
+
+        [DllImport("open_flags_tests", EntryPoint = "set_future_mtime", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int SetFutureMtime([MarshalAs(UnmanagedType.LPUTF8Str)] string path, long seconds);
+
+        [DllImport("open_flags_tests", EntryPoint = "time_size", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern nuint TimeSize();
 #endif
         [DllImport("open_flags_tests", EntryPoint = "file_info_size", CallingConvention = CallingConvention.Cdecl)]
         internal static extern nuint FileInfoSize();

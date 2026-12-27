@@ -1,9 +1,7 @@
 using FuseDotNet;
 using FuseDotNet.Extensions;
+using LTRData.Extensions.Native.Memory;
 using Microsoft.Win32.SafeHandles;
-#if NETSTANDARD2_1
-using Mono.Unix.Native;
-#endif
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 
@@ -15,47 +13,92 @@ namespace MirrorFs;
 #endif
 internal static class NativeMethods
 {
-    [DllImport("libc", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true, SetLastError = true)]
-    internal static extern unsafe nint write(SafeFileHandle fd, byte* buffer, nuint count);
+    [DllImport("libc", EntryPoint = "write", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true, SetLastError = true)]
+    private static extern nint Write(SafeHandle fd, nint buffer, nuint count);
+
+    private static PosixResult TransferResult(nint result, out int length)
+    {
+        if (result < 0)
+        {
+            length = 0;
+            return Marshal.GetLastWin32Error();
+        }
+
+        length = (int)result;
+        return PosixResult.Success;
+    }
 
 #if NETSTANDARD2_1
-    internal static FileStream OpenAppend(string path, PosixOpenFlags flags)
-    {
-        // Mono cannot wrap a descriptor from open() in a FileStream. Let Mono
-        // own the descriptor and keep FileStream's 64-bit seek/truncate on i386.
-        FileStream stream;
-        try
-        {
-            stream = new FileStream(path, flags.ToFileMode(), flags.ToFileAccess(), flags.ToFileShare(), bufferSize: 1);
-        }
-        catch (FileNotFoundException ex)
-        {
-            throw new PosixException(PosixResult.ENOENT, ex);
-        }
-        catch (IOException ex) when (ex.HResult == unchecked((int)0x80070050)) // Mono ERROR_FILE_EXISTS
-        {
-            throw new PosixException(PosixResult.EEXIST, ex);
-        }
+    // Mono's FileStream performs a time32 stat during open on i386. Keep the
+    // descriptor in libc for its entire lifetime and use 64-bit offsets.
+    [DllImport("libc", EntryPoint = "open64", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true, SetLastError = true)]
+    private static extern int Open64([MarshalAs(UnmanagedType.LPUTF8Str)] string path, int flags, uint mode);
 
-        try
+    [DllImport("libc", EntryPoint = "close", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    private static extern int CloseDescriptor(int fd);
+
+    [DllImport("libc", EntryPoint = "pread64", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true, SetLastError = true)]
+    private static extern nint PRead64(FileHandle fd, nint buffer, nuint count, long offset);
+
+    [DllImport("libc", EntryPoint = "pwrite64", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true, SetLastError = true)]
+    private static extern nint PWrite64(FileHandle fd, nint buffer, nuint count, long offset);
+
+    [DllImport("libc", EntryPoint = "ftruncate64", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true, SetLastError = true)]
+    private static extern int FTruncate64(FileHandle fd, long length);
+
+    [DllImport("libc", EntryPoint = "fallocate64", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true, SetLastError = true)]
+    private static extern int FAllocate64(FileHandle fd, int mode, long offset, long length);
+
+    internal sealed class FileHandle : SafeHandleMinusOneIsInvalid
+    {
+        internal FileHandle(string path, PosixOpenFlags flags, uint mode) : base(ownsHandle: true)
         {
-            // The stream is still private. Preserve the existing status flags
-            // and enable atomic append before publishing it to any callback.
-            var fd = (int)stream.SafeFileHandle.DangerousGetHandle();
-            var current = Syscall.fcntl(fd, FcntlCommand.F_GETFL);
-            if (current < 0 || Syscall.fcntl(fd, FcntlCommand.F_SETFL, current | (int)PosixOpenFlags.Append) < 0)
+            CanWrite = flags.ToFileAccess() != FileAccess.Read;
+            if (!CanWrite && flags.HasFlag(PosixOpenFlags.Truncate))
+            {
+                throw new PosixException(PosixResult.EINVAL);
+            }
+
+            var supported = PosixOpenFlags.AccessModes | PosixOpenFlags.Append | PosixOpenFlags.Truncate | PosixOpenFlags.Create;
+            if (flags.HasFlag(PosixOpenFlags.Create))
+            {
+                supported |= PosixOpenFlags.CreateNew;
+            }
+
+            var fd = Open64(path, (flags & supported) | PosixOpenFlags.CloseOnExec, mode);
+            if (fd < 0)
             {
                 throw new PosixException(Marshal.GetLastWin32Error());
             }
 
-            return stream;
+            SetHandle((nint)fd);
         }
-        catch
+
+        internal bool CanWrite { get; }
+
+        internal void SetLength(long length)
         {
-            stream.Dispose();
-            throw;
+            if (FTruncate64(this, length) < 0)
+            {
+                throw new PosixException(Marshal.GetLastWin32Error());
+            }
         }
+
+        protected override bool ReleaseHandle() => CloseDescriptor((int)handle) == 0;
     }
+
+    internal static FileHandle Open(string path, PosixOpenFlags flags, uint mode) => new(path, flags, mode);
+
+    internal static PosixResult ReadAt(FileHandle file, NativeMemory<byte> buffer, long offset, out int length)
+        => TransferResult(PRead64(file, buffer.Address, (nuint)buffer.Length, offset), out length);
+
+    internal static PosixResult WriteAt(FileHandle file, ReadOnlyNativeMemory<byte> buffer, long offset, bool append, out int length)
+        => TransferResult(append
+            ? Write(file, buffer.Address, (nuint)buffer.Length)
+            : PWrite64(file, buffer.Address, (nuint)buffer.Length, offset), out length);
+
+    internal static PosixResult Allocate(FileHandle file, long offset, long length)
+        => FAllocate64(file, 0, offset, length) < 0 ? Marshal.GetLastWin32Error() : PosixResult.Success;
 
     // Linux UAPI <linux/stat.h>. statx has the same 256-byte layout on all
     // supported Linux architectures, including 64-bit seconds on i386.
@@ -74,18 +117,18 @@ internal static class NativeMethods
     }
 
     [DllImport("libc", EntryPoint = "statx", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true, SetLastError = true)]
-    private static extern unsafe int Statx(SafeFileHandle fd, byte* path, int flags, uint mask, out StatxBuffer info);
+    private static extern unsafe int Statx(FileHandle fd, byte* path, int flags, uint mask, out StatxBuffer info);
 
     [DllImport("libc", EntryPoint = "statx", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true, SetLastError = true)]
     private static extern int Statx(int fd, [MarshalAs(UnmanagedType.LPUTF8Str)] string path, int flags, uint mask, out StatxBuffer info);
 
-    internal static PosixResult GetAttr(FileStream stream, out FuseFileStat stat)
-        => GetAttr(stream.SafeFileHandle, string.Empty, out stat);
+    internal static PosixResult GetAttr(FileHandle file, out FuseFileStat stat)
+        => GetAttr(file, string.Empty, out stat);
 
     internal static PosixResult GetAttr(string path, out FuseFileStat stat)
         => GetAttr(null, path, out stat);
 
-    private static unsafe PosixResult GetAttr(SafeFileHandle? handle, string path, out FuseFileStat stat)
+    private static unsafe PosixResult GetAttr(FileHandle? handle, string path, out FuseFileStat stat)
     {
         const int atFdcwd = -100;
         const int atEmptyPath = 0x1000;
@@ -108,7 +151,6 @@ internal static class NativeMethods
         }
         catch (EntryPointNotFoundException)
         {
-            // Mono.Posix fstat can silently wrap timestamps on 32-bit Linux.
             return PosixResult.ENOTSUP;
         }
 
@@ -179,15 +221,48 @@ internal static class NativeMethods
     [DllImport("libc", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true, SetLastError = true)]
     private static extern int open([MarshalAs(UnmanagedType.LPUTF8Str)] string path, int flags, uint mode);
 
-    internal static FileStream OpenAppend(string path, PosixOpenFlags flags)
+    internal static PosixResult ReadAt(FileStream stream, NativeMemory<byte> buffer, long offset, out int length)
     {
+        lock (stream)
+        {
+            stream.Position = offset;
+            length = stream.Read(buffer.Span);
+        }
+
+        return PosixResult.Success;
+    }
+
+    internal static PosixResult WriteAt(FileStream stream, ReadOnlyNativeMemory<byte> buffer, long offset, bool append, out int length)
+    {
+        lock (stream)
+        {
+            if (append)
+            {
+                return TransferResult(Write(stream.SafeFileHandle, buffer.Address, (nuint)buffer.Length), out length);
+            }
+
+            stream.Position = offset;
+            stream.Write(buffer.Span);
+            length = buffer.Length;
+        }
+
+        return PosixResult.Success;
+    }
+
+    internal static FileStream Open(string path, PosixOpenFlags flags, uint mode)
+    {
+        if (!flags.HasFlag(PosixOpenFlags.Append))
+        {
+            return File.Open(path, flags.ToFileMode(), flags.ToFileAccess(), flags.ToFileShare());
+        }
+
         // A native O_APPEND descriptor and write() provide atomic append even
         // across separate handles and writers outside this FUSE mount. FileStream
         // writes may use pwrite(), whose interaction with O_APPEND differs by OS.
         flags &= PosixOpenFlags.AccessModes | PosixOpenFlags.Create | PosixOpenFlags.CreateNew | PosixOpenFlags.Truncate;
         flags |= PosixOpenFlags.Append | PosixOpenFlags.CloseOnExec;
 
-        var fd = open(path, flags, (uint)(PosixFileMode.OwnerReadWrite | PosixFileMode.GroupReadWrite | PosixFileMode.OthersReadWrite));
+        var fd = open(path, flags, mode);
 
         if (fd < 0)
         {
