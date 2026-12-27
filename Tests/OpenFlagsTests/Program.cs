@@ -440,12 +440,12 @@ internal static class Program
 
             var omit = new TimeSpec(0, Native.utime_omit());
             var now = new TimeSpec(0, Native.utime_now());
-            var before = DateTime.UtcNow.AddSeconds(-1);
+            var before = DateTime.UtcNow;
             Equal(PosixResult.Success, operations.UTime(default, omit, now, ref info), "handle UTIME_OMIT and UTIME_NOW");
             Equal(PosixResult.Success, operations.GetAttr(default, out stat, ref info), "updated handle metadata");
             Equal(access, stat.st_atim, "omitted handle timestamp");
             var actual = stat.st_mtim.ToDateTime().UtcDateTime;
-            Equal(true, actual >= before && actual <= DateTime.UtcNow, "current handle timestamp");
+            CheckCurrentTime(actual, before, DateTime.UtcNow);
             Equal(replacementTime, File.GetLastWriteTimeUtc(path), "replacement timestamp unchanged");
             Equal(false, File.GetAttributes(path).HasFlag(FileAttributes.ReadOnly), "replacement mode unchanged");
         }
@@ -624,8 +624,7 @@ internal static class Program
                     File.SetLastWriteTimeUtc(path, initialMtime);
                     var previousAtime = File.GetLastAccessTimeUtc(path);
                     var previousMtime = File.GetLastWriteTimeUtc(path);
-                    // UTIME_NOW can use a coarse kernel clock.
-                    var before = DateTime.UtcNow.AddSeconds(-1);
+                    var before = DateTime.UtcNow;
                     Equal(0, (int)operations.UTime(FuseHelper.SpanFromIntPtr(ptr), atimes[i], mtimes[j]), "timestamp update result");
                     var after = DateTime.UtcNow;
                     var actualAtime = File.GetLastAccessTimeUtc(path);
@@ -646,12 +645,19 @@ internal static class Program
     {
         if (mode == 1)
         {
-            Equal(true, actual >= before && actual <= after, "UTIME_NOW updates the backing timestamp to now");
+            CheckCurrentTime(actual, before, after);
         }
         else
         {
             Equal(mode == 0 ? previous : explicitTime, actual, "omitted timestamps preserved and explicit timestamps applied");
         }
+    }
+
+    private static void CheckCurrentTime(DateTime actual, DateTime before, DateTime after)
+    {
+        // The filesystem clock and DateTime.UtcNow can round differently in either direction.
+        Equal(true, actual >= before.AddSeconds(-1) && actual <= after.AddSeconds(1),
+            $"UTIME_NOW produced {actual:O} during {before:O} to {after:O} (one second tolerance)");
     }
 
     private static FuseFileInfo Open(MirrorFsOperations operations, string path, PosixOpenFlags flags, bool create = false)
