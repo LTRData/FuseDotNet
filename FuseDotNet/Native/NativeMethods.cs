@@ -29,6 +29,9 @@ internal static class NativeMethods
     [DllImport(LIB_FUSE, EntryPoint = "fuse_pkgversion", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     internal static extern nint FusePackageVersion();
 
+    [DllImport(LIB_FUSE, EntryPoint = "fuse_add_direntry", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    internal static extern unsafe nuint FuseAddDirEntry(nint request, void* buffer, nuint size, byte* name, void* stat, long offset);
+
     /// <summary>
     /// Mount a new Fuse Volume.
     /// This function block until the device is unmounted.
@@ -56,9 +59,6 @@ internal static class NativeMethods
 
     [DllImport(LIB_C, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true, SetLastError = true)]
     internal static extern nint strlen(nint ptr);
-
-    [DllImport(LIB_C, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true, SetLastError = true)]
-    internal static extern TimeSpec time(out TimeSpec timespec);
 
     [DllImport(LIB_C, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true, SetLastError = true)]
     internal static extern nint strerror(int errno);

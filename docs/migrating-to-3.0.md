@@ -77,6 +77,25 @@ For writable files see [MirrorFs](../MirrorFs/MirrorFsOperations.cs). Its handle
 Truncate resizes the stream under the same lock as Read and Write. An invalid handle
 returns EBADF. The proxy never retries an error through the other overload.
 
+## Timestamps and ARM32 file sizes
+
+`TimeSpec.tv_sec` is now a `long`. Keep it as a 64-bit value when handling
+timestamps after January 2038. The new `TimeSpec(long seconds, nint nanoseconds)`
+constructor also preserves sub-millisecond precision. The single-argument
+constructor still takes Unix milliseconds.
+
+Use `FuseFileStat` for file attributes. On Linux ARM32 the wrapper detects the
+time layout of the loaded libfuse once and marshals both `stat` and `utimens`
+accordingly. File sizes and block counts retain all 64 bits with either layout.
+On the older 32-bit time ABI, an out-of-range file timestamp returns
+`EOVERFLOW` through the callback.
+
+For code working directly with native buffers, `TimeSpec` is now 16 bytes.
+The older i386 and ARM32 layouts use eight-byte timestamps. The timestamp
+fields of `LinuxX86FileStat` and `LinuxArm32FileStat` became properties so
+they can convert between these representations. Replace any references to
+those fields passed by ref with an explicit read and assignment.
+
 ## File options
 
 `FuseFileInfoOptions` now uses uint. The `options` field became a property. Ordinary

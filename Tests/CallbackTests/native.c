@@ -1,6 +1,7 @@
 #define FUSE_USE_VERSION 31
 #include <fuse.h>
 #include <stddef.h>
+#include <stdint.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
 
@@ -86,7 +87,16 @@ int invoke_metadata(const struct fuse_operations *ops, int which, struct fuse_fi
     switch (which) {
     case 0: {
         int result = ops->getattr(path, &attr, fi);
-        return result || attr.st_size == 123 ? result : -999;
+        if (result != 0)
+            return result;
+        if (attr.st_size != 0x100000002LL || attr.st_blocks != 0x100000003LL)
+            return -998;
+        if (attr.st_ino != 0x100000004ULL || attr.st_blksize != 4096 ||
+            attr.st_atim.tv_sec != -2 || attr.st_atim.tv_nsec != 250000000 ||
+            (int64_t)attr.st_mtim.tv_sec != (sizeof(time_t) == 8 ? 4102444800LL : 1700000000LL) ||
+            attr.st_mtim.tv_nsec != 123456789 || attr.st_ctim.tv_sec != 42 || attr.st_ctim.tv_nsec != 987654321)
+            return -999;
+        return 0;
     }
     case 1: return ops->chmod(path, 0644, fi);
     case 2: return ops->chown(path, 100, 200, fi);
@@ -99,6 +109,7 @@ int invoke_metadata(const struct fuse_operations *ops, int which, struct fuse_fi
 long utime_now(void) { return UTIME_NOW; }
 long utime_omit(void) { return UTIME_OMIT; }
 size_t timespec_size(void) { return sizeof(struct timespec); }
+size_t time_size(void) { return sizeof(time_t); }
 size_t timespec_offset(unsigned int index)
 {
     const size_t offsets[] = { offsetof(struct timespec, tv_sec), offsetof(struct timespec, tv_nsec) };
@@ -106,7 +117,7 @@ size_t timespec_offset(unsigned int index)
 }
 
 int invoke_utimens(int (*callback)(const char *, const struct timespec[2], struct fuse_file_info *),
-                   long atime_sec, long atime_nsec, long mtime_sec, long mtime_nsec,
+                   int64_t atime_sec, long atime_nsec, int64_t mtime_sec, long mtime_nsec,
                    struct fuse_file_info *info)
 {
     const struct timespec times[2] = {

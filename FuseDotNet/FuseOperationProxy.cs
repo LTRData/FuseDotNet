@@ -187,11 +187,25 @@ internal sealed class FuseOperationProxy(IFuseOperations operations, ILogger log
         {
             FuseFileInfo scratch;
             using var info = new FileInfoView(fileInfo, &scratch);
-            var ts = (TimeSpec*)timespec;
+            TimeSpec atime;
+            TimeSpec mtime;
+            if (sizeof(nint) == 4 && FuseFileStat.UsesTime32)
+            {
+                var times = (TimeSpec32*)timespec;
+                atime = times[0].ToTimeSpec();
+                mtime = times[1].ToTimeSpec();
+            }
+            else
+            {
+                var times = (TimeSpec*)timespec;
+                atime = times[0];
+                mtime = times[1];
+            }
+
             var name = FuseHelper.SpanFromIntPtr(path);
             var result = fileInfo == 0
-                ? operations.UTime(name, ts[0], ts[1])
-                : operations.UTime(name, ts[0], ts[1], ref info.Required);
+                ? operations.UTime(name, atime, mtime)
+                : operations.UTime(name, atime, mtime, ref info.Required);
             return -result;
         }
         catch (Exception ex)
@@ -464,7 +478,11 @@ internal sealed class FuseOperationProxy(IFuseOperations operations, ILogger log
             var result = fileInfo == 0
                 ? operations.GetAttr(name, out var stat)
                 : operations.GetAttr(name, out stat, ref info.Required);
-            stat.MarshalToNative(statptr);
+            if (result == PosixResult.Success)
+            {
+                stat.MarshalToNative(statptr);
+            }
+
             return -result;
         }
         catch (Exception ex)

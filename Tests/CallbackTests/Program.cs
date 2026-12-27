@@ -25,8 +25,18 @@ internal static class Program
         }
 
         // Check the buffer sizes before a callback writes into either native structure.
+        var timeBits = 8 * (int)Native.TimeSize();
+        Console.WriteLine($"Native time_t {timeBits} bits, stat {Native.StatSize()} bytes, timespec {Native.timespec_size()} bytes");
+        if (Environment.GetEnvironmentVariable("ARM32_TIME_BITS") is { } expectedBits)
+        {
+            Equal(Architecture.Arm, RuntimeInformation.ProcessArchitecture, "ARM32 process");
+            Equal(4, IntPtr.Size, "32-bit pointers");
+            Equal(expectedBits, timeBits.ToString(), "expected ARM32 time ABI");
+        }
+
         Equal(Native.StatSize(), (nuint)FuseFileStat.NativeStructSize, "native stat size");
         Equal(Native.StatVfsSize(), (nuint)FuseVfsStat.NativeStructSize, "native statvfs size");
+        Equal(timeBits == 32, FuseFileStat.UsesTime32, "libfuse and shim time ABI");
 
         string[] fields = ["set_gid", "gid", "set_uid", "uid", "set_mode", "umask",
             "entry_timeout", "negative_timeout", "attr_timeout", "intr", "intr_signal",
@@ -139,6 +149,14 @@ internal static class Program
             }
 
             operations.ThrowOnMetadata = false;
+            if (FuseFileStat.UsesTime32)
+            {
+                operations.FileSeconds = (long)int.MaxValue + 1;
+                Equal(-LinuxResult.EOVERFLOW, Native.InvokeMetadata(table, 0, 0, 0), "unrepresentable time32 timestamp");
+                operations.FileSeconds = (long)int.MinValue - 1;
+                Equal(-LinuxResult.EOVERFLOW, Native.InvokeMetadata(table, 0, 0, 0), "timestamp below time32 range");
+            }
+
             for (var i = 0; i < 100; i++)
             {
                 _ = proxy.truncate(0, 0x100000002, (nint)raw);
@@ -159,9 +177,14 @@ internal static class Program
 
     private static void CheckUTime()
     {
-        Equal(Native.timespec_size(), (nuint)Marshal.SizeOf<TimeSpec>(), "native timespec size");
-        Equal(Native.timespec_offset(0), (nuint)Marshal.OffsetOf<TimeSpec>(nameof(TimeSpec.tv_sec)).ToInt32(), "tv_sec offset");
-        Equal(Native.timespec_offset(1), (nuint)Marshal.OffsetOf<TimeSpec>(nameof(TimeSpec.tv_nsec)).ToInt32(), "tv_nsec offset");
+        var type = FuseFileStat.UsesTime32 ? typeof(TimeSpec32) : typeof(TimeSpec);
+        Equal(Native.timespec_size(), (nuint)Marshal.SizeOf(type), "native timespec size");
+        Equal(Native.timespec_offset(0), (nuint)Marshal.OffsetOf(type, FuseFileStat.UsesTime32 ? nameof(TimeSpec32.Seconds) : nameof(TimeSpec.tv_sec)).ToInt32(), "tv_sec offset");
+        Equal(Native.timespec_offset(1), (nuint)Marshal.OffsetOf(type, FuseFileStat.UsesTime32 ? nameof(TimeSpec32.Nanoseconds) : nameof(TimeSpec.tv_nsec)).ToInt32(), "tv_nsec offset");
+
+        var current = TimeSpec.Now(out var timestamp);
+        Equal(current, timestamp, "current timestamp returned and stored");
+        Equal(true, current.tv_sec > 0 && current.tv_nsec is >= 0 and < 1000000000, "valid current time");
 
         var now = Native.utime_now();
         var omit = Native.utime_omit();
@@ -172,9 +195,9 @@ internal static class Program
         var calls = 0;
 
         // tv_sec has no meaning for UTIME_NOW/UTIME_OMIT, even outside DateTime's range.
-        nint[] seconds = IntPtr.Size == 4
+        long[] seconds = FuseFileStat.UsesTime32
             ? [0, int.MinValue, int.MaxValue]
-            : [0, new IntPtr(long.MinValue), new IntPtr(long.MaxValue)];
+            : [0, long.MinValue, long.MaxValue];
         foreach (var ignoredSeconds in seconds)
         {
             foreach (var atimeNsec in nanoseconds)
@@ -182,7 +205,7 @@ internal static class Program
                 foreach (var mtimeNsec in nanoseconds)
                 {
                     var atimeSec = atimeNsec == now || atimeNsec == omit ? ignoredSeconds : 1700000000;
-                    var mtimeSec = mtimeNsec == now || mtimeNsec == omit ? ignoredSeconds : 1700000100;
+                    var mtimeSec = mtimeNsec == now || mtimeNsec == omit ? ignoredSeconds : ModificationSeconds;
                     Equal(0, Native.invoke_utimens(proxy.utimens, atimeSec, atimeNsec, mtimeSec, mtimeNsec, ref info), "utimens result");
                     Equal(++calls, operations.UTimeCalls, "utimens dispatched exactly once");
                     Equal("/file", operations.LastUTimePath, "utimens path");
@@ -193,7 +216,9 @@ internal static class Program
         }
     }
 
-    private static void CheckTimeSpec(TimeSpec actual, nint seconds, nint nanoseconds, nint now, nint omit)
+    private static long ModificationSeconds => FuseFileStat.UsesTime32 ? 1700000000 : 4102444800L;
+
+    private static void CheckTimeSpec(TimeSpec actual, long seconds, nint nanoseconds, nint now, nint omit)
     {
         Equal(seconds, actual.tv_sec, "native seconds preserved");
         Equal(nanoseconds, actual.tv_nsec, "native nanoseconds preserved");
@@ -207,7 +232,7 @@ internal static class Program
         }
         else if (nanoseconds != omit)
         {
-            var expected = DateTimeOffset.FromUnixTimeMilliseconds((long)seconds * 1000 + (long)nanoseconds / 1000000);
+            var expected = DateTimeOffset.FromUnixTimeMilliseconds((seconds * 1000) + ((long)nanoseconds / 1000000));
             Equal(expected, actual.ToDateTime(), "explicit timestamp keeps millisecond conversion");
         }
     }
@@ -355,10 +380,12 @@ internal static class Program
         internal static extern nint utime_omit();
         [DllImport("callback_tests", CallingConvention = CallingConvention.Cdecl)]
         internal static extern nuint timespec_size();
+        [DllImport("callback_tests", EntryPoint = "time_size", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern nuint TimeSize();
         [DllImport("callback_tests", CallingConvention = CallingConvention.Cdecl)]
         internal static extern nuint timespec_offset(uint index);
         [DllImport("callback_tests", CallingConvention = CallingConvention.Cdecl)]
-        internal static extern int invoke_utimens(FuseOperations.fuse_f_utimens callback, nint atimeSec, nint atimeNsec, nint mtimeSec, nint mtimeNsec, ref FuseFileInfo info);
+        internal static extern int invoke_utimens(FuseOperations.fuse_f_utimens callback, long atimeSec, nint atimeNsec, long mtimeSec, nint mtimeNsec, ref FuseFileInfo info);
     }
 
     private sealed class TestOperations : IFuseOperations
@@ -439,15 +466,29 @@ internal static class Program
 
         public void Dispose() { }
         public PosixResult OpenDir(ReadOnlyNativeMemory<byte> path, ref FuseFileInfo info) => PosixResult.ENOSYS;
+
+        public long FileSeconds = ModificationSeconds;
+
+        private FuseFileStat Attributes => new()
+        {
+            st_size = 0x100000002,
+            st_blocks = 0x100000003,
+            st_ino = 0x100000004,
+            st_blksize = 4096,
+            st_atim = new(-1750),
+            st_mtim = new(FileSeconds, 123456789),
+            st_ctim = new(42, 987654321)
+        };
+
         public PosixResult GetAttr(ReadOnlyNativeMemory<byte> path, out FuseFileStat stat)
         {
-            stat = new() { st_size = 123 };
+            stat = Attributes;
             return Record(nameof(GetAttr), path);
         }
 
         public PosixResult GetAttr(ReadOnlyNativeMemory<byte> path, out FuseFileStat stat, ref FuseFileInfo info)
         {
-            stat = new() { st_size = 123 };
+            stat = Attributes;
             return Record(nameof(GetAttr), path, ref info);
         }
 

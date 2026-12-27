@@ -305,8 +305,8 @@ internal static class Program
         var initialMtime = new DateTime(2002, 3, 4, 5, 6, 7, DateTimeKind.Utc);
         var explicitAtime = new DateTime(2003, 4, 5, 6, 7, 8, 123, DateTimeKind.Utc);
         var explicitMtime = new DateTime(2004, 5, 6, 7, 8, 9, 456, DateTimeKind.Utc);
-        Native.make_utime_now(out var now);
-        Native.make_utime_omit(out var omit);
+        var now = new TimeSpec(123456789, Native.utime_now());
+        var omit = new TimeSpec(-123456789, Native.utime_omit());
         TimeSpec[] atimes = [omit, now, new(explicitAtime)];
         TimeSpec[] mtimes = [omit, now, new(explicitMtime)];
         var ptr = Marshal.StringToCoTaskMemUTF8("/timestamps");
@@ -429,8 +429,8 @@ internal static class Program
         [DllImport("open_flags_tests", CallingConvention = CallingConvention.Cdecl)]
         internal static extern nuint file_info_offset(uint index);
         [DllImport("open_flags_tests", CallingConvention = CallingConvention.Cdecl)]
-        internal static extern void make_utime_now(out TimeSpec value);
+        internal static extern nint utime_now();
         [DllImport("open_flags_tests", CallingConvention = CallingConvention.Cdecl)]
-        internal static extern void make_utime_omit(out TimeSpec value);
+        internal static extern nint utime_omit();
     }
 }

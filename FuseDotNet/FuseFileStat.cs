@@ -23,13 +23,23 @@ public struct FuseFileStat
         }
         else if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux) && RuntimeInformation.ProcessArchitecture == Architecture.X86)
         {
+            UsesTime32 = true;
             pMarshalToNative = (nint pNative, in FuseFileStat stat) => ((LinuxX86FileStat*)pNative)->Initialize(stat);
             NativeStructSize = sizeof(LinuxX86FileStat);
         }
         else if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux) && RuntimeInformation.ProcessArchitecture == Architecture.Arm)
         {
-            pMarshalToNative = (nint pNative, in FuseFileStat stat) => ((LinuxArm32FileStat*)pNative)->Initialize(stat);
-            NativeStructSize = sizeof(LinuxArm32FileStat);
+            UsesTime32 = LinuxArm32Time64FileStat.DetectTime32();
+            if (UsesTime32)
+            {
+                pMarshalToNative = (nint pNative, in FuseFileStat stat) => ((LinuxArm32FileStat*)pNative)->Initialize(stat);
+                NativeStructSize = sizeof(LinuxArm32FileStat);
+            }
+            else
+            {
+                pMarshalToNative = (nint pNative, in FuseFileStat stat) => ((LinuxArm32Time64FileStat*)pNative)->Initialize(stat);
+                NativeStructSize = sizeof(LinuxArm32Time64FileStat);
+            }
         }
 #if NETCOREAPP
         else if (RuntimeInformation.IsOSPlatform(OSPlatform.FreeBSD) && RuntimeInformation.ProcessArchitecture == Architecture.X64)
@@ -47,6 +57,8 @@ public struct FuseFileStat
     private unsafe delegate void fMarshalToNative(nint pNative, in FuseFileStat stat);
 
     private static readonly fMarshalToNative pMarshalToNative;
+
+    internal static bool UsesTime32 { get; }
 
     public static int NativeStructSize { get; }
 
@@ -251,6 +263,7 @@ public struct LinuxArm64FileStat
     private unsafe fixed int __glibc_reserved[2];
 }
 
+/// <summary>Linux i386 stat layout with 64-bit file offsets and 32-bit timestamps.</summary>
 [StructLayout(LayoutKind.Sequential, Pack = 4)]
 public struct LinuxX86FileStat
 {
@@ -307,15 +320,36 @@ public struct LinuxX86FileStat
 
     public long st_blocks;
 
-    public TimeSpec st_atim;
+    private TimeSpec32 accessTime;
+    private TimeSpec32 modificationTime;
+    private TimeSpec32 changeTime;
 
-    public TimeSpec st_mtim;
+    /// <summary>Last access time in the native 32-bit time range.</summary>
+    public TimeSpec st_atim
+    {
+        readonly get => accessTime.ToTimeSpec();
+        set => accessTime = new(value);
+    }
 
-    public TimeSpec st_ctim;
+    /// <summary>Last modification time in the native 32-bit time range.</summary>
+    public TimeSpec st_mtim
+    {
+        readonly get => modificationTime.ToTimeSpec();
+        set => modificationTime = new(value);
+    }
+
+    /// <summary>Last status change time in the native 32-bit time range.</summary>
+    public TimeSpec st_ctim
+    {
+        readonly get => changeTime.ToTimeSpec();
+        set => changeTime = new(value);
+    }
 
     public long st_ino;
 }
 
+/// <summary>Linux ARM32 stat layout with 64-bit file offsets and 32-bit timestamps.</summary>
+/// <remarks>Use <see cref="FuseFileStat.MarshalToNative"/> to select the loaded libfuse time ABI.</remarks>
 [StructLayout(LayoutKind.Sequential, Pack = 4)]
 public struct LinuxArm32FileStat
 {
@@ -333,8 +367,8 @@ public struct LinuxArm32FileStat
             st_atim = stat.st_atim;
             st_mtim = stat.st_mtim;
             st_ctim = stat.st_ctim;
-            st_size = (int)stat.st_size;
-            st_blocks = (int)stat.st_blocks;
+            st_size = stat.st_size;
+            st_blocks = stat.st_blocks;
             st_blksize = stat.st_blksize;
         }
     }
@@ -375,24 +409,61 @@ public struct LinuxArm32FileStat
 
     public long st_blocks;
 
-    public TimeSpec st_atim;
+    private TimeSpec32 accessTime;
+    private TimeSpec32 modificationTime;
+    private TimeSpec32 changeTime;
 
-    public TimeSpec st_mtim;
+    /// <summary>Last access time in the native 32-bit time range.</summary>
+    public TimeSpec st_atim
+    {
+        readonly get => accessTime.ToTimeSpec();
+        set => accessTime = new(value);
+    }
 
-    public TimeSpec st_ctim;
+    /// <summary>Last modification time in the native 32-bit time range.</summary>
+    public TimeSpec st_mtim
+    {
+        readonly get => modificationTime.ToTimeSpec();
+        set => modificationTime = new(value);
+    }
+
+    /// <summary>Last status change time in the native 32-bit time range.</summary>
+    public TimeSpec st_ctim
+    {
+        readonly get => changeTime.ToTimeSpec();
+        set => changeTime = new(value);
+    }
 
     public long st_ino;
 }
 
-[StructLayout(LayoutKind.Sequential)]
-public readonly struct TimeSpec(long msec) : IEquatable<TimeSpec>, IComparable<TimeSpec>
+/// <summary>Unix timestamp with 64-bit seconds, including on 32-bit processes.</summary>
+/// <remarks>FuseDotNet converts this value to the time layout used by the loaded libfuse.</remarks>
+/// <param name="seconds">Whole seconds since the Unix epoch.</param>
+/// <param name="nanoseconds">Fractional nanoseconds or a native UTIME_NOW or UTIME_OMIT value.</param>
+[StructLayout(LayoutKind.Sequential, Size = 16)]
+public readonly struct TimeSpec(long seconds, nint nanoseconds) : IEquatable<TimeSpec>, IComparable<TimeSpec>
 {
     // Linux and FreeBSD use different UTIME_NOW/UTIME_OMIT sentinel values.
     private static readonly nint utimeNow = RuntimeInformation.IsOSPlatform(OSPlatform.Linux) ? (1 << 30) - 1 : -1;
     private static readonly nint utimeOmit = RuntimeInformation.IsOSPlatform(OSPlatform.Linux) ? (1 << 30) - 2 : -2;
 
-    public readonly nint tv_sec = (nint)(msec / 1000);       /* seconds */
-    public readonly nint tv_nsec = (nint)(msec % 1000 * 1000000);        /* and nanoseconds */
+    /// <summary>Whole seconds since the Unix epoch.</summary>
+    public readonly long tv_sec = seconds;
+
+    /// <summary>Nanoseconds within the second, or a native timestamp sentinel.</summary>
+    public readonly nint tv_nsec = nanoseconds;
+
+    /// <summary>Creates a timestamp from Unix milliseconds.</summary>
+    public TimeSpec(long msec)
+        : this(msec / 1000, (nint)((msec % 1000) * 1000000))
+    {
+        if (tv_nsec < 0)
+        {
+            tv_sec--;
+            tv_nsec += 1000000000;
+        }
+    }
 
     /// <summary>Whether this timestamp requests leaving the existing time unchanged.</summary>
     public bool IsOmit => tv_nsec == utimeOmit;
@@ -400,7 +471,7 @@ public readonly struct TimeSpec(long msec) : IEquatable<TimeSpec>, IComparable<T
     /// <summary>Whether this timestamp requests the current time, ignoring tv_sec.</summary>
     public bool IsPseudoNow => tv_nsec == utimeNow;
 
-    public long total_msec => (long)tv_sec * 1000 + tv_nsec / 1000000;
+    public long total_msec => (tv_sec * 1000) + (tv_nsec / 1000000);
 
     public TimeSpec(DateTimeOffset dateTime)
         : this(dateTime.ToUnixTimeMilliseconds())
@@ -411,13 +482,13 @@ public readonly struct TimeSpec(long msec) : IEquatable<TimeSpec>, IComparable<T
     [SupportedOSPlatform("linux")]
     [SupportedOSPlatform("freebsd")]
 #endif
-    public static TimeSpec Now(out TimeSpec timespec) => NativeMethods.time(out timespec);
+    public static TimeSpec Now(out TimeSpec timespec) => timespec = Now();
 
 #if NET5_0_OR_GREATER
     [SupportedOSPlatform("linux")]
     [SupportedOSPlatform("freebsd")]
 #endif
-    public static TimeSpec Now() => NativeMethods.time(out _);
+    public static TimeSpec Now() => new(DateTimeOffset.UtcNow);
 
     /// <summary>
     /// Converts a timestamp, resolving UTIME_NOW to the current UTC time.
@@ -451,4 +522,3 @@ public readonly struct TimeSpec(long msec) : IEquatable<TimeSpec>, IComparable<T
 
     public static implicit operator TimeSpec(DateTime dateTime) => new(dateTime);
 }
-

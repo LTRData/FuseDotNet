@@ -58,14 +58,5 @@ size_t file_info_offset(unsigned int index)
     return index < sizeof(offsets) / sizeof(offsets[0]) ? offsets[index] : (size_t)-1;
 }
 
-void make_utime_now(struct timespec *value)
-{
-    value->tv_sec = 123456789;
-    value->tv_nsec = UTIME_NOW;
-}
-
-void make_utime_omit(struct timespec *value)
-{
-    value->tv_sec = -123456789;
-    value->tv_nsec = UTIME_OMIT;
-}
+long utime_now(void) { return UTIME_NOW; }
+long utime_omit(void) { return UTIME_OMIT; }
