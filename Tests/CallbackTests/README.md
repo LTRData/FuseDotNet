@@ -14,7 +14,7 @@ The suite invokes the installed libfuse for version and argument-error tests, in
 
 Timestamp checks obtain `UTIME_NOW` and `UTIME_OMIT` from the native headers and pass all combinations with explicit timestamps through the `utimens` callback. They verify `timespec` layout, recognition of both signals regardless of `tv_sec`, current-time conversion and millisecond conversion of explicit timestamps.
 
-The native `getattr` checks read file sizes, block counts and inode numbers above 32 bits and all three file timestamps. The [ARM32 runtime checks](../../BUILD.md#arm32-runtime-checks) exercise the year 2100 on the 64-bit time ABI and verify overflow errors on the 32-bit time ABI.
+The native `getattr` checks read file sizes, block counts and inode numbers above 32 bits and all three file timestamps. The [i386 Mono](../../BUILD.md#mono-library-checks) and [ARM32 runtime checks](../../BUILD.md#arm32-runtime-checks) exercise the year 2100 on the 64-bit time ABI and verify overflow errors on the 32-bit time ABI.
 
 No mount or root privileges are required. These checks exercise the native callback boundary; they do not replace mounted filesystem qualification. The script also works on FreeBSD with a compatible .NET 10 installation and libfuse headers. `DOTNET` may specify the SDK executable, and `FUSE_CFLAGS` may select a different header installation.
 

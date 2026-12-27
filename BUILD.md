@@ -34,7 +34,7 @@ The [platform workflow](.github/workflows/platform-tests.yml) adds the following
 - Linux x64 runs both shim suites against pinned libfuse releases from 3.10.5 through 3.18.2. The matrix covers the bitfield change between 3.14.0 and 3.14.1 and the file handle alignment change in 3.17.
 - Each release also supplies the headers for [compile-time layout checks](Tests/CallbackTests/layout32.c) using Linux i386 and ARM32 cross-compilers.
 - Debian 12 and 13 armhf containers run both [ARM32 suites](#arm32-runtime-checks) on .NET 10 and 11. The jobs also run [ARM32 live mounts](Tests/LiveTests/README.md#arm32-on-a-64-bit-linux-host) with the host's mount helper and C client.
-- Debian 12 and 13 i386 containers run the [Mono library checks](#mono-library-checks) and supply the runtime for [i386 live mounts](Tests/LiveTests/README.md#i386-mono-on-an-x64-linux-host) on x64 hosts. Their libfuse packages exercise both the compact and padded file information layouts.
+- Debian 12 and 13 i386 containers run the [Mono library checks](#mono-library-checks) and supply the runtime for [i386 live mounts](Tests/LiveTests/README.md#i386-mono-on-an-x64-linux-host) on x64 hosts. Each release runs with its packaged time32 libfuse and a private time64 build of libfuse 3.17.2. The packages also exercise both the compact and padded file information layouts.
 - A FreeBSD 15 amd64 VM runs both shim suites and the [FreeBSD live mount test](Tests/LiveTests/README.md#freebsd) on .NET 10. Install `dotnet`, `fusefs-libs3` and `pkgconf` from the latest package branch. Only the live test needs the `fusefs` kernel module and mount permissions.
 
 For live tests, use a disposable backing directory and mount point with appropriate FUSE permissions; MirrorFs can modify backing data. Unmount before releasing resources. Test concurrency where relevant and record host OS, architecture, native libfuse version and runtime. A native shim pass is not live filesystem qualification.
@@ -66,7 +66,7 @@ done
 
 ## Mono library checks
 
-Publish the two shim suites for `netstandard2.1` with the .NET SDK. Choose the runtime identifier for the Mono process, even when building on a different architecture. Use `linux-x86` for i386 or `linux-x64` for 64-bit x86. MirrorFs and the two suites that compile its code need this selection to include the managed and native files from [Mono.Posix.NETStandard](https://www.nuget.org/packages/Mono.Posix.NETStandard/1.0.0). FuseDotNet itself has no dependency on this package.
+Publish the two shim suites for `netstandard2.1` with the .NET SDK. The examples use `linux-x86` for i386. For 64-bit x86 use `linux-x64`. MirrorFs calls Linux libc directly and requires no Mono.Posix package.
 
 ```sh
 for suite in CallbackTests OpenFlagsTests; do
@@ -86,7 +86,9 @@ done
 
 CI sets `REQUIRE_I386_ON_X64=1` to verify that the callback tests and [live server](Tests/LiveTests/README.md#i386-mono-on-an-x64-linux-host) run as x86 processes with four-byte pointers on an x64 OS. The native `stat` and `statvfs` layouts must match the process. All three Mono suites exercise the library's `netstandard2.1` build. Release builds still compile and package `net48`.
 
-MirrorFs on Mono requires [`statx`](https://man7.org/linux/man-pages/man2/statx.2.html) through libc for path and handle attributes. Linux introduced it in 4.11 and glibc in 2.28. This keeps timestamps in 64-bit seconds until the wrapper checks the native FUSE time range. On i386, Mono itself can still reject opening a file whose timestamps already exceed that range.
+MirrorFs on Linux Mono uses libc's large-file functions and [`statx`](https://man7.org/linux/man-pages/man2/statx.2.html) for path and handle attributes. Linux introduced `statx` in 4.11 and glibc in 2.28. Native descriptors let MirrorFs open backing files dated beyond 2038. A mounted lookup also requires a libfuse with 64-bit time to return those dates. A time32 mount reports `EOVERFLOW`.
+
+For i386, set `I386_TIME_BITS=32` or `64` to check the expected ABI in tests. FuseDotNet detects the loaded library's layout independently. The [platform workflow](.github/workflows/platform-tests.yml) builds its private i386 libfuse with `-D_FILE_OFFSET_BITS=64 -D_TIME_BITS=64`. To test that build locally, use the same defines when compiling the shims, point `FUSE_CFLAGS` at its source and generated headers and set `LD_LIBRARY_PATH` to its library directory. Both shim scripts already define `_FILE_OFFSET_BITS=64`.
 
 The [MirrorFs tests](Tests/OpenFlagsTests/README.md) cover native append, open-file attributes, writeback caching and timestamp updates on Mono. They need a temporary filesystem supporting sparse files larger than 4 GiB and nanosecond timestamps through 2100. The i386 test fixture requires libc headers with `_TIME_BITS=64` support.
 

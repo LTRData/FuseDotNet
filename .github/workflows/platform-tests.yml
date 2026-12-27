@@ -117,7 +117,7 @@ jobs:
           done
 
   mono:
-    name: i386 Mono on x64 (Debian ${{ matrix.debian }})
+    name: i386 Mono on x64 (Debian ${{ matrix.debian }}, time${{ matrix.time_bits }})
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
@@ -126,15 +126,32 @@ jobs:
         include:
           # libfuse 3.14.0 has compact file info and cannot negotiate shared direct I/O mappings.
           - debian: bookworm
+            time_bits: 32
             require_mmap: '0'
           - debian: trixie
+            time_bits: 32
+            require_mmap: '1'
+          # Both distributions ship time32 on i386. Exercise time64 separately.
+          - debian: bookworm
+            time_bits: 64
+            require_mmap: '1'
+          - debian: trixie
+            time_bits: 64
             require_mmap: '1'
     env:
+      I386_TIME_BITS: ${{ matrix.time_bits }}
       REQUIRE_I386_ON_X64: '1'
       TEST_TARGET_FRAMEWORK: netstandard2.1
     steps:
       - uses: actions/checkout@v7.0.1
         with:
+          persist-credentials: false
+      - uses: actions/checkout@v7.0.1
+        if: matrix.time_bits == 64
+        with:
+          repository: libfuse/libfuse
+          ref: db2a1652f0351162a4f39d9f15f1e8ff036f7a6a # 3.17.2
+          path: libfuse
           persist-credentials: false
       - uses: actions/setup-dotnet@v6.0.0
         with:
@@ -156,16 +173,30 @@ jobs:
           test -c /dev/fuse && test -r /dev/fuse && test -w /dev/fuse
       - name: Export the Debian Mono runtime and run the i386 shims
         run: |
-          mkdir "$RUNNER_TEMP/mono-i386"
+          mkdir -p "$RUNNER_TEMP/mono-i386" libfuse
           docker run --rm -i --platform linux/386 -v "$GITHUB_WORKSPACE/Tests:/src/Tests:ro" -w /work \
-            -v "$RUNNER_TEMP/mono-i386:/mono" -e TEST_TARGET_FRAMEWORK -e REQUIRE_I386_ON_X64 \
+            -v "$GITHUB_WORKSPACE/libfuse:/src/libfuse:ro" -v "$RUNNER_TEMP/mono-i386:/mono" \
+            -e TEST_TARGET_FRAMEWORK -e REQUIRE_I386_ON_X64 -e I386_TIME_BITS \
             debian:${{ matrix.debian }}-slim sh -eu <<'DEBIAN'
           test "$(dpkg --print-architecture)" = i386
           apt-get update
-          apt-get install -y --no-install-recommends gcc libc6-dev pkg-config fuse3 libfuse3-dev \
+          apt-get install -y --no-install-recommends gcc libc6-dev pkg-config \
             mono-runtime libmono-system-core4.0-cil libmono-system-numerics4.0-cil
           mono --version
-          pkg-config --modversion fuse3
+          if [ "$I386_TIME_BITS" = 64 ]; then
+            apt-get install -y --no-install-recommends meson ninja-build
+            # Build the library and the shims with the same glibc ABI.
+            CFLAGS="-D_FILE_OFFSET_BITS=64 -D_TIME_BITS=64" meson setup build /src/libfuse \
+              --prefix=/usr -Dexamples=false -Dtests=false -Dutils=false -Duseroot=false
+            ninja -C build
+            export FUSE_CFLAGS="-I/src/libfuse/include -I$PWD/build -D_TIME_BITS=64"
+            export LD_LIBRARY_PATH="$PWD/build/lib"
+            fuse="$LD_LIBRARY_PATH/libfuse3.so"
+          else
+            apt-get install -y --no-install-recommends fuse3 libfuse3-dev
+            pkg-config --modversion fuse3
+            fuse=/usr/lib/i386-linux-gnu/libfuse3.so
+          fi
 
           # Export a private runtime for the unprivileged server on the x64 host.
           mkdir -p /mono/bin /mono/etc/mono /mono/lib/mono/4.5/Facades
@@ -174,7 +205,7 @@ jobs:
           if [ ! /lib -ef /usr/lib ]; then
             cp -L /usr/lib/i386-linux-gnu/*.so.* /mono/lib/
           fi
-          cp -L /usr/lib/i386-linux-gnu/libfuse3.so /usr/lib/libmono-native.so /usr/lib/libMonoPosixHelper.so /mono/lib/
+          cp -L "$fuse" /usr/lib/libmono-native.so /mono/lib/
           cp -L /usr/lib/mono/4.5/*.dll /mono/lib/mono/4.5/
           # Resolve Mono's native helpers through the private loader's library path.
           sed 's|\$mono_libdir/||g' /etc/mono/config > /mono/etc/mono/config

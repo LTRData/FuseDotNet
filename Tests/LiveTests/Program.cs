@@ -14,12 +14,21 @@ if (!RuntimeInformation.IsOSPlatform(OSPlatform.Linux) || args.Length != 3)
 }
 
 Console.WriteLine($"Live server CLR {Environment.Version}, OS {RuntimeInformation.OSArchitecture}, process {RuntimeInformation.ProcessArchitecture}, pointer size {IntPtr.Size}, stat {FuseFileStat.NativeStructSize} bytes");
-if (Environment.GetEnvironmentVariable("REQUIRE_I386_ON_X64") == "1"
-    && (RuntimeInformation.OSArchitecture != Architecture.X64 || RuntimeInformation.ProcessArchitecture != Architecture.X86
-        || IntPtr.Size != 4 || FuseFileStat.NativeStructSize != 96))
+if (Environment.GetEnvironmentVariable("REQUIRE_I386_ON_X64") == "1")
 {
-    Console.Error.WriteLine("Expected an i386 server on x64 with a 96-byte stat.");
-    return 2;
+    var expectedSize = Environment.GetEnvironmentVariable("I386_TIME_BITS") switch
+    {
+        null or "32" => 96,
+        "64" => 108,
+        _ => throw new ArgumentException("Expected 32 or 64 for I386_TIME_BITS.")
+    };
+
+    if (RuntimeInformation.OSArchitecture != Architecture.X64 || RuntimeInformation.ProcessArchitecture != Architecture.X86
+        || IntPtr.Size != 4 || FuseFileStat.NativeStructSize != expectedSize)
+    {
+        Console.Error.WriteLine($"Expected an i386 server on x64 with a {expectedSize}-byte stat.");
+        return 2;
+    }
 }
 
 if (Environment.GetEnvironmentVariable("ARM32_TIME_BITS") is { } timeBits)

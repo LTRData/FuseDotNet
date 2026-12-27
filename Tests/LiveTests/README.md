@@ -38,7 +38,8 @@ live server share the `netstandard.dll` facade from `mono-devel`. Each Debian co
 exports its Mono runtime, the i386 loader and libfuse. The regular runner account starts
 the 32-bit server on the host. The host provides `fusermount3` and the same x64 C client
 used for native tests. Set `REQUIRE_I386_ON_X64=1` to check the OS, process architecture,
-four-byte pointers and 96-byte `stat` before mounting.
+four-byte pointers and the expected `stat` size before mounting. Set `I386_TIME_BITS=32`
+for the packaged 96-byte layout (the default) or `64` for the 108-byte layout.
 
 To reproduce the Debian 13 run, use the workflow's export step to populate
 `MONO_I386_PATH`. If a matching Mono, facade and libfuse are already installed,
@@ -53,15 +54,17 @@ export MONO_I386_PATH="$PWD/mono-i386" REQUIRE_I386_ON_X64=1 REQUIRE_DIRECT_IO_M
 sh Tests/LiveTests/run.sh
 ```
 
-Debian 12 uses libfuse 3.14.0. Set `REQUIRE_DIRECT_IO_MMAP=0` there to allow the
-positive mapping check to skip when the capability is absent. Both jobs require
-native append, open-file attributes, truncation, reading after unlink and mapping
-rejection. The server uses MirrorFs's own append and attribute implementations.
+Debian 12 ships libfuse 3.14.0. Set `REQUIRE_DIRECT_IO_MMAP=0` for that package to
+allow the positive mapping check to skip when the capability is absent. Both
+[private time64 builds](../../BUILD.md#mono-library-checks) and Debian 13's
+package require both mapping modes.
 
-With `REQUIRE_I386_ON_X64=1`, the x64 client sets a backing file's modification time
-to the first second beyond signed 32-bit time. Looking up the fresh name through the
-mount must return `EOVERFLOW`. The [open flags suite](../OpenFlagsTests/README.md)
-checks the handle overload separately because Linux can request attributes by path
+With `REQUIRE_I386_ON_X64=1`, the x64 client creates files with modification times
+one second beyond the time32 limit and in 2100. A fresh open and lookup must
+report `EOVERFLOW` on time32. On time64 the client opens the files, verifies
+the exact modification times and contents, then writes, reads and truncates
+beyond 4 GiB. The [open flags suite](../OpenFlagsTests/README.md) checks
+the handle overload separately because Linux can request attributes by path
 even for an open file.
 
 ### ARM32 on a 64-bit Linux host

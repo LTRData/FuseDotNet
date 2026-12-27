@@ -17,6 +17,42 @@ static off_t length(const char *path)
     return st.st_size;
 }
 
+static void check_future_open(const char *source, const char *path, int64_t seconds)
+{
+    // Use a fresh name for each lookup to keep cached attributes out of the test.
+    int backing = open(source, O_CREAT | O_EXCL | O_RDWR, 0600);
+    assert(backing >= 0);
+    assert(write(backing, "seed", 4) == 4);
+    const struct timespec times[] = { { 0, UTIME_OMIT }, { seconds, 123456789 } };
+    assert(futimens(backing, times) == 0);
+
+    const char *bits = getenv("I386_TIME_BITS");
+    int fd = open(path, O_RDWR);
+    struct stat attr;
+    if (bits && strcmp(bits, "64") == 0) {
+        assert(fd >= 0);
+        char bytes[8];
+        assert(pread(fd, bytes, sizeof(bytes), 0) == 4 && memcmp(bytes, "seed", 4) == 0);
+        assert(fstat(fd, &attr) == 0);
+        assert(attr.st_mtim.tv_sec == seconds && attr.st_mtim.tv_nsec == 123456789);
+        assert(fstat(backing, &attr) == 0);
+        assert(attr.st_mtim.tv_sec == seconds && attr.st_mtim.tv_nsec == 123456789);
+
+        const off_t offset = (1LL << 32) + 7;
+        assert(pwrite(fd, "Z", 1, offset) == 1);
+        assert(pread(fd, bytes, sizeof(bytes), offset) == 1 && bytes[0] == 'Z');
+        assert(ftruncate(fd, offset) == 0 && length(source) == offset);
+        assert(close(fd) == 0);
+        puts("PASS: i386 time64 open, precise mtime and I/O beyond 4 GiB");
+    } else {
+        assert(fd == -1 && errno == EOVERFLOW);
+        assert(stat(path, &attr) == -1 && errno == EOVERFLOW);
+        puts("PASS: i386 time32 lookup reports EOVERFLOW before open");
+    }
+    assert(close(backing) == 0);
+    assert(unlink(source) == 0);
+}
+
 int main(int argc, char **argv)
 {
     assert(argc == 2);
@@ -44,16 +80,8 @@ int main(int argc, char **argv)
 
     const char *i386 = getenv("REQUIRE_I386_ON_X64");
     if (i386 && strcmp(i386, "1") == 0) {
-        // The host can set a timestamp that the i386 FUSE stat cannot return.
-        // Look up a fresh name so the result cannot come from cached attributes.
-        int backing = open("backing/time64", O_CREAT | O_EXCL | O_WRONLY, 0600);
-        assert(backing >= 0);
-        const struct timespec times[] = { { 0, UTIME_OMIT }, { INT32_MAX + 1LL, 0 } };
-        assert(futimens(backing, times) == 0);
-        assert(close(backing) == 0);
-        assert(stat("mount/time64", &attr) == -1 && errno == EOVERFLOW);
-        assert(unlink("backing/time64") == 0);
-        puts("PASS: i386 lookup reports EOVERFLOW for a timestamp beyond 2038");
+        check_future_open("backing/time2038", "mount/time2038", INT32_MAX + 1LL);
+        check_future_open("backing/time2100", "mount/time2100", 4102444800LL);
     }
 
     fd = open("mount/append", O_RDWR | O_APPEND);
