@@ -56,6 +56,10 @@ for mode in deny allow; do
     timeout 10 stat mount/map >/dev/null
     cat server.log
     if [ "$mode" = allow ] && grep -q 'capable=False' server.log; then
+        if [ "${REQUIRE_DIRECT_IO_MMAP:-0}" = 1 ]; then
+            echo "FAIL: kernel or libfuse does not advertise DirectIoAllowMmap" >&2
+            exit 1
+        fi
         echo "SKIP: kernel or libfuse does not advertise DirectIoAllowMmap"
     else
         timeout 20 ./client "$mode"
