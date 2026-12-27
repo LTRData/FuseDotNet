@@ -43,7 +43,7 @@ The [platform workflow](.github/workflows/platform-tests.yml) adds the following
 - Each release also supplies the headers for [compile-time layout checks](Tests/CallbackTests/layout32.c) using Linux i386 and ARM32 cross-compilers.
 - Debian armhf containers run both [ARM32 suites](#arm32-runtime-checks) under Mono on Debian 11, 12 and 13. Debian 12 and 13 also run .NET 10 and 11. All jobs run [ARM32 live mounts](Tests/LiveTests/README.md#arm32-on-a-64-bit-linux-host) with the host's mount helper and C client.
 - Debian 11, 12 and 13 i386 containers run the [Mono library checks](#mono-library-checks) and supply the runtime for [i386 live mounts](Tests/LiveTests/README.md#i386-mono-on-an-x64-linux-host) on x64 hosts. All three use their packaged time32 libfuse. Debian 12 and 13 also run with a private time64 build of libfuse 3.17.2. The packages exercise both the compact and padded file information layouts.
-- FreeBSD 15 amd64 and arm64 VMs run both shim suites and the [FreeBSD live mount test](Tests/LiveTests/README.md#freebsd) on .NET 10. The amd64 VM also runs all three on Mono 6.8. Install `dotnet`, `fusefs-libs3` and `pkgconf` from the latest package branch, plus `mono6.8` on amd64. Only the live test needs the `fusefs` kernel module and mount permissions.
+- FreeBSD 15 amd64 and arm64 VMs run both shim suites and the [FreeBSD live mount test](Tests/LiveTests/README.md#freebsd) on .NET 10. Both use `dotnet`, `fusefs-libs3` and `pkgconf` from the latest package branch. The amd64 job also runs all three suites with the `mono6.8` package. The [arm64 job](#freebsd-arm64) runs them on Mono when the runtime is cached. Only the live test needs the `fusefs` kernel module and mount permissions.
 
 For live tests, use a disposable backing directory and mount point with appropriate FUSE permissions; MirrorFs can modify backing data. Unmount before releasing resources. Test concurrency where relevant and record host OS, architecture, native libfuse version and runtime. A native shim pass is not live filesystem qualification.
 
@@ -69,13 +69,13 @@ for suite in CallbackTests OpenFlagsTests; do
 done
 ```
 
-### Manual Mono 6.8 experiment
+### Mono 6.8 runtime cache
 
-The FreeBSD 15 arm64 package repository currently offers Mono 5.20, which lacks the .NET Standard 2.1 support required by the Mono suites. To run both shim suites and the live mount on Mono 6.8, select **Actions → FreeBSD ARM64 Mono experiment → Run workflow**. The [workflow](.github/workflows/freebsd-arm64-mono.yml) runs separately from the regular platform checks because compiling Mono under QEMU is slow.
+The FreeBSD 15 arm64 package repository currently offers Mono 5.20, which lacks the .NET Standard 2.1 support required by the Mono suites. The platform job always runs .NET 10. On an exact Mono cache hit, it also runs both shim suites and a separate live mount on Mono in the same VM. Any test failure fails the job. A cache miss skips only Mono and appears in the job summary.
 
-Each run publishes fresh test assemblies with `sh Tests/publish-mono.sh freebsd-arm64` and boots a new guest. On a cache miss, the guest builds the native SGen runtime and helpers from the pinned `lang/mono6.8` port. It extracts only the portable DLLs from the matching FreeBSD amd64 package. This test runtime omits the compiler and BTLS provider.
+To populate or replenish the cache for pull requests, select **Actions → FreeBSD ARM64 Mono experiment → Run workflow** on `master`. GitHub [shares default branch caches with other branches](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#restrictions-for-accessing-a-cache). Only the [manual workflow](.github/workflows/freebsd-arm64-mono.yml) builds Mono on a cache miss. It builds the native SGen runtime and helpers from the pinned `lang/mono6.8` port and extracts only the portable DLLs from the matching FreeBSD amd64 package. This test runtime omits the compiler and BTLS provider.
 
-The cache key includes the guest release, architecture, ports revision and [build script](.github/scripts/freebsd-arm64-mono.sh) hash. The job summary reports whether the runtime came from cache and how long setup and testing took.
+Both workflows use the [same cache key](.github/actions/freebsd-arm64-mono/action.yml), which includes the guest release, architecture, ports revision and [build script](.github/scripts/freebsd-arm64-mono.sh) hash. Each Mono run publishes fresh test assemblies with `sh Tests/publish-mono.sh freebsd-arm64`. The manual workflow also reports setup and test times.
 
 ## ARM32 runtime checks
 

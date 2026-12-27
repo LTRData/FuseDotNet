@@ -31,6 +31,6 @@ Both modes check that the time32 setters preserve nanoseconds through the last r
 
 All three runtimes use native `UTIME_NOW` and `UTIME_OMIT` values to exercise every combination of current, omitted and explicit access/modification times. They verify that omitted timestamps remain unchanged and that a request setting both timestamps to now uses one current-time value.
 
-No mount or root privileges are required. FreeBSD amd64 and [ARM64](../../BUILD.md#freebsd-arm64) run the same checks on .NET 10. FreeBSD amd64 also runs them on [Mono 6.8](../../BUILD.md#mono-library-checks). `DOTNET` may specify the SDK executable, and `FUSE_CFLAGS` may select a different header installation. These checks do not perform a live kernel FUSE mount.
+No mount or root privileges are required. FreeBSD amd64 and [ARM64](../../BUILD.md#freebsd-arm64) run the same checks on .NET 10. CI also runs them on [Mono 6.8](../../BUILD.md#mono-library-checks) on amd64 and on ARM64 when the [runtime is cached](../../BUILD.md#mono-68-runtime-cache). `DOTNET` may specify the SDK executable, and `FUSE_CFLAGS` may select a different header installation. These checks do not perform a live kernel FUSE mount.
 
 Native helper libraries are built in temporary subdirectories of `Tests/Debug` and removed when the script exits. This avoids loading executable code from `/tmp` on systems where that filesystem is mounted with `noexec`.

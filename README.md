@@ -31,7 +31,7 @@ The current native platform mappings are:
 | Operating system | Architectures | Notes |
 | --- | --- | --- |
 | Linux | x86, x64, ARM32, ARM64 | Requires a compatible runtime and native FUSE 3 installation. |
-| FreeBSD | x64, ARM64 | CI exercises .NET 10 on both architectures and the `netstandard2.1` build on Mono 6.8 on x64. |
+| FreeBSD | x64, ARM64 | CI exercises .NET 10 on both architectures. It also tests `netstandard2.1` on Mono 6.8 on x64 and on ARM64 when the [runtime is cached](BUILD.md#freebsd-arm64). |
 
 Install FUSE 3 separately and ensure the native library can be resolved as `fuse3`. The host also needs kernel FUSE support and appropriate device and mount-point permissions. Framework compatibility alone does not add Windows or macOS support.
 

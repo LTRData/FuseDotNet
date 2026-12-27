@@ -156,6 +156,8 @@ TEST_TARGET_FRAMEWORK=netstandard2.1 TEST_PUBLISH_DIR=Tests/Debug/mono/LiveTests
 ```
 
 On ARM64, use the [host-published assemblies](../../BUILD.md#freebsd-arm64).
+When the [Mono 6.8 runtime is cached](../../BUILD.md#mono-68-runtime-cache),
+CI runs the live test again on Mono in the same guest.
 
 ```sh
 kldload -n fusefs

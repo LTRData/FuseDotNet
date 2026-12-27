@@ -12,7 +12,6 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 355
     env:
-      PORTS_REVISION: 192f5b1a6e248afc36b36b54edff5a02c4f7e420
       RUNTIME: Tests/Debug/freebsd-arm64-mono.tar
     steps:
       - name: Start timing
@@ -23,19 +22,15 @@ jobs:
       - uses: actions/setup-dotnet@v6.0.0
         with:
           dotnet-version: 10.0.x
-      - name: Publish all three netstandard2.1 suites on the host
-        run: |
-          export LocalNuGetPath="$RUNNER_TEMP/mono-packages"
-          mkdir -p "$LocalNuGetPath"
-          sh Tests/publish-mono.sh freebsd-arm64
-      - name: Restore the staged Mono runtime
+      - name: Prepare FreeBSD ARM64 Mono tests
         id: runtime
-        uses: actions/cache/restore@v5
+        uses: ./.github/actions/freebsd-arm64-mono
         with:
-          path: ${{ env.RUNTIME }}
-          key: mono-freebsd-15.2-aarch64-${{ env.PORTS_REVISION }}-${{ hashFiles('.github/scripts/freebsd-arm64-mono.sh') }}
+          publish-on-miss: 'true'
       - name: Fetch the pinned port and Mono source on the host
         if: steps.runtime.outputs.cache-hit != 'true'
+        env:
+          PORTS_REVISION: ${{ steps.runtime.outputs.ports-revision }}
         shell: bash
         run: |
           mkdir -p Tests/Debug/ports
@@ -85,16 +80,7 @@ jobs:
           key: ${{ steps.runtime.outputs.cache-primary-key }}
       - name: Run both native shim suites and the FreeBSD live mount
         shell: freebsd {0}
-        run: |
-          set -eu
-          tar -xf Tests/Debug/freebsd-arm64-mono.tar -C /usr/local
-          test -s /usr/local/lib/mono/4.5/Facades/netstandard.dll
-          mono --version
-          export TEST_TARGET_FRAMEWORK=netstandard2.1
-          for suite in CallbackTests OpenFlagsTests LiveTests; do
-            echo "Running $suite on FreeBSD $(uname -p) with Mono"
-            TEST_PUBLISH_DIR="Tests/Debug/mono/$suite" sh "Tests/$suite/run.sh"
-          done
+        run: sh .github/scripts/test-freebsd-arm64-mono.sh
       - name: Report timings
         env:
           HIT: ${{ steps.runtime.outputs.cache-hit }}

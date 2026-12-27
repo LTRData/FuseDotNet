@@ -9,6 +9,8 @@ on:
       - 'MirrorFs/**'
       - 'Tests/**'
       - 'Directory.Build.props'
+      - '.github/actions/freebsd-arm64-mono/**'
+      - '.github/scripts/*freebsd-arm64-mono.sh'
       - '.github/workflows/platform-tests.yml'
   workflow_dispatch:
 
@@ -379,7 +381,7 @@ jobs:
             name: x64 shims and live mounts (.NET 10 and Mono)
             mono: mono6.8
           - arch: aarch64
-            name: ARM64 shims and live mount (.NET 10)
+            name: ARM64 shims and live mounts (.NET 10 and cached Mono)
     # The VM action recommends an x64 host for its emulated aarch64 guest.
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ matrix.arch == 'aarch64' && 60 || 30 }}
@@ -394,11 +396,21 @@ jobs:
       - name: Publish .NET 10 tests for FreeBSD ARM64 on the host
         if: matrix.arch == 'aarch64'
         run: |
+          export LocalNuGetPath="$RUNNER_TEMP/dotnet-packages"
+          mkdir -p "$LocalNuGetPath"
           for suite in CallbackTests OpenFlagsTests LiveTests; do
             dotnet publish "Tests/$suite/FuseDotNet.$suite.csproj" -c Debug -f net10.0 \
               -p:TargetFrameworks=net10.0 -r freebsd-arm64 --self-contained false \
               -p:UseAppHost=false -o "Tests/Debug/freebsd-arm64/$suite"
           done
+      - name: Prepare FreeBSD ARM64 Mono tests if cached
+        if: matrix.arch == 'aarch64'
+        id: runtime
+        uses: ./.github/actions/freebsd-arm64-mono
+      - name: Report missing FreeBSD ARM64 Mono runtime
+        if: matrix.arch == 'aarch64' && steps.runtime.outputs.cache-hit != 'true'
+        run: |
+          echo 'FreeBSD ARM64 Mono tests skipped because the runtime was not cached. Run **FreeBSD ARM64 Mono experiment** on the default branch to rebuild it.' >> "$GITHUB_STEP_SUMMARY"
       - uses: vmactions/freebsd-vm@ce0e1b31d546d0c27ad43c9ec18f10bca2487915 # v1.6.1
         with:
           release: '15.2'
@@ -436,3 +448,10 @@ jobs:
             kldload -n fusefs
             test -c /dev/fuse
             run_suite LiveTests
+      - name: Run FreeBSD ARM64 shims and live mount on cached Mono
+        if: steps.runtime.outputs.cache-hit == 'true'
+        shell: freebsd {0}
+        run: |
+          set -eu
+          pkg install -y libinotify gettext-runtime
+          sh .github/scripts/test-freebsd-arm64-mono.sh

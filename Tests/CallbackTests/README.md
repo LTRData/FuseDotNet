@@ -16,6 +16,6 @@ Timestamp checks obtain `UTIME_NOW` and `UTIME_OMIT` from the native headers and
 
 The native `getattr` checks read file sizes, block counts and inode numbers above 32 bits and all three file timestamps. The [i386 Mono](../../BUILD.md#mono-library-checks) and [ARM32 runtime checks](../../BUILD.md#arm32-runtime-checks) exercise the year 2100 on the 64-bit time ABI and verify overflow errors on the 32-bit time ABI.
 
-No mount or root privileges are required. These checks exercise the native callback boundary; they do not replace mounted filesystem qualification. FreeBSD amd64 and [ARM64](../../BUILD.md#freebsd-arm64) run the same checks on .NET 10. FreeBSD amd64 also runs them on [Mono 6.8](../../BUILD.md#mono-library-checks). `DOTNET` may specify the SDK executable, and `FUSE_CFLAGS` may select a different header installation.
+No mount or root privileges are required. These checks exercise the native callback boundary. Mounted filesystem qualification requires separate live tests. FreeBSD amd64 and [ARM64](../../BUILD.md#freebsd-arm64) run the same checks on .NET 10. CI also runs them on [Mono 6.8](../../BUILD.md#mono-library-checks) on amd64 and on ARM64 when the [runtime is cached](../../BUILD.md#mono-68-runtime-cache). `DOTNET` may specify the SDK executable, and `FUSE_CFLAGS` may select a different header installation.
 
 Native helper libraries are built in temporary subdirectories of `Tests/Debug` and removed when the script exits. This avoids loading executable code from `/tmp` on systems where that filesystem is mounted with `noexec`.
