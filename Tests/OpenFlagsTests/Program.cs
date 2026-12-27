@@ -1,6 +1,7 @@
 using FuseDotNet;
 using FuseDotNet.Extensions;
 using MirrorFs;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
 #if NETCOREAPP
@@ -16,6 +17,7 @@ internal static class Program
 
     private static void Main()
     {
+        CheckErrorCodes();
         if (Environment.GetEnvironmentVariable("REQUIRE_LEGACY_GLIBC") == "1")
         {
             Equal(true, LegacyLibc, "glibc must lack time64 timestamp setters");
@@ -54,6 +56,17 @@ internal static class Program
             Directory.Delete(root, recursive: true);
         }
         Console.WriteLine($"PASS: {assertions} native-flag, mode and MirrorFs assertions");
+    }
+
+    private static void CheckErrorCodes()
+    {
+        // Initialize the platform table first to expose circular initialization of PosixResult.
+        var platform = RuntimeInformation.IsOSPlatform(OSPlatform.Linux) ? typeof(LinuxResult) : typeof(FreeBSDResult);
+        RuntimeHelpers.RunClassConstructor(platform.TypeHandle);
+        Native.ErrorCodes(out var notImplemented, out var notSupported, out var nameTooLong);
+        Equal(notImplemented, (int)PosixResult.ENOSYS, "native ENOSYS");
+        Equal(notSupported, (int)PosixResult.ENOTSUP, "native ENOTSUP");
+        Equal(nameTooLong, (int)PosixResult.ENAMETOOLONG, "native ENAMETOOLONG");
     }
 
     private static void CheckFlags()
@@ -757,6 +770,9 @@ internal static class Program
 
     private static class Native
     {
+        [DllImport("open_flags_tests", EntryPoint = "error_codes", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern void ErrorCodes(out int notImplemented, out int notSupported, out int nameTooLong);
+
         [DllImport("open_flags_tests", EntryPoint = "set_file_times", CallingConvention = CallingConvention.Cdecl)]
         internal static extern int SetFileTimes(SafeHandle fd, long access, long modification);
 

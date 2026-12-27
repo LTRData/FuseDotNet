@@ -1,9 +1,17 @@
 #define _GNU_SOURCE
 #define FUSE_USE_VERSION 31
 #include <fuse.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <stddef.h>
 #include <sys/stat.h>
+
+void error_codes(int *not_implemented, int *not_supported, int *name_too_long)
+{
+    *not_implemented = ENOSYS;
+    *not_supported = ENOTSUP;
+    *name_too_long = ENAMETOOLONG;
+}
 
 int open_flag_value(unsigned int index)
 {
