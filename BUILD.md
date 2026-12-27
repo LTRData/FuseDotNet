@@ -38,7 +38,7 @@ See the [callback tests](Tests/CallbackTests/README.md) and [open flags tests](T
 
 The [platform workflow](.github/workflows/platform-tests.yml) adds the following coverage separately from release verification.
 
-- Ubuntu 26.04 x64 and ARM64 run both shim suites and the [Linux live tests](Tests/LiveTests/README.md) on .NET 10 and 11. Live tests check open files after replacement and unlink, direct I/O and shared mappings. CI sets `REQUIRE_DIRECT_IO_MMAP=1` so both mapping modes must run.
+- Ubuntu 26.04 x64 and ARM64 run both shim suites and the [Linux live tests](Tests/LiveTests/README.md) on .NET 10, .NET 11 and Mono. All three runtimes use the host's libfuse. Live tests check open files after replacement and unlink, direct I/O and shared mappings. CI sets `REQUIRE_DIRECT_IO_MMAP=1` so both mapping modes must run.
 - Linux x64 runs both shim suites against pinned libfuse releases from 3.10.5 through 3.18.2. The matrix covers the bitfield change between 3.14.0 and 3.14.1 and the file handle alignment change in 3.17.
 - Each release also supplies the headers for [compile-time layout checks](Tests/CallbackTests/layout32.c) using Linux i386 and ARM32 cross-compilers.
 - Debian armhf containers run both [ARM32 suites](#arm32-runtime-checks) under Mono on Debian 11, 12 and 13. Debian 12 and 13 also run .NET 10 and 11. All jobs run [ARM32 live mounts](Tests/LiveTests/README.md#arm32-on-a-64-bit-linux-host) with the host's mount helper and C client.
@@ -82,7 +82,7 @@ After publishing both .NET versions, run `sh Tests/run-arm32-dotnet.sh CallbackT
 
 ## Mono library checks
 
-Publish the two shim suites for `netstandard2.1` with the .NET SDK. The examples use `linux-x86` for i386. Use `linux-arm` for ARM32 or `linux-x64` for 64-bit x86. MirrorFs calls Linux libc directly and requires no Mono.Posix package.
+Publish the two shim suites for `netstandard2.1` with the .NET SDK. The examples use `linux-x86` for i386. For x64, ARM64 or ARM32, substitute `linux-x64`, `linux-arm64` or `linux-arm` respectively. MirrorFs calls Linux libc directly and requires no Mono.Posix package.
 
 ```sh
 for suite in CallbackTests OpenFlagsTests; do
@@ -92,7 +92,7 @@ for suite in CallbackTests OpenFlagsTests; do
 done
 ```
 
-On the test host, provide Mono with the `netstandard.dll` facade, a C compiler, pkg-config and libfuse 3 development files for the same process architecture. On Debian the facade comes from `mono-devel`. If using a separate host, copy the `Tests` directory including `Tests/Debug/mono`. The scripts compile the native shims and run the published DLLs under Mono.
+On the test host, provide Mono with the `netstandard.dll` facade, a C compiler, pkg-config and libfuse 3 development files for the same process architecture. On Debian and Ubuntu 26.04 the facade comes from `mono-devel`. If using a separate host, copy the `Tests` directory including `Tests/Debug/mono`. The scripts compile the native shims and run the published DLLs under Mono.
 
 ```sh
 for suite in CallbackTests OpenFlagsTests; do

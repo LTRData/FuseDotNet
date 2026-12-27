@@ -42,8 +42,22 @@ requests DirectIoAllowMmap when advertised and verifies a shared mapping can rea
 Use a recent Linux kernel and libfuse 3.17.2 or 3.18.x to exercise both cases. A SKIP means the positive
 mapping case still needs qualification. Set `REQUIRE_DIRECT_IO_MMAP=1` to fail when the
 capability is unavailable. The [platform workflow](../../.github/workflows/platform-tests.yml)
-requires both cases on Ubuntu 26.04 x64 and ARM64. Local runs remain opt-in and require no
-changes to the default MirrorFs configuration.
+requires both cases on Ubuntu 26.04 x64 and ARM64 for .NET 10, .NET 11 and Mono.
+Local runs remain opt-in and require no changes to the default MirrorFs configuration.
+
+### Native Mono on Linux x64 and ARM64
+
+Install `mono-devel` on Ubuntu 26.04 and use the host's Mono and libfuse.
+The example uses x64. Set `rid=linux-arm64` on ARM64.
+
+```sh
+rid=linux-x64
+export TEST_TARGET_FRAMEWORK=netstandard2.1 TEST_PUBLISH_DIR=Tests/Debug/mono/LiveTests
+dotnet publish Tests/LiveTests/FuseDotNet.LiveTests.csproj -c Debug -f "$TEST_TARGET_FRAMEWORK" \
+    -p:TargetFrameworks="$TEST_TARGET_FRAMEWORK" -r "$rid" --self-contained false \
+    -p:UseAppHost=false -o "$TEST_PUBLISH_DIR"
+REQUIRE_DIRECT_IO_MMAP=1 sh Tests/LiveTests/run.sh
+```
 
 ### i386 Mono on an x64 Linux host
 
