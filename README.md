@@ -125,7 +125,8 @@ TEST_TARGET_FRAMEWORK=net11.0 sh Tests/OpenFlagsTests/run.sh
 
 The [platform workflow](.github/workflows/platform-tests.yml) also runs live mounts
 on Linux and FreeBSD, tests multiple libfuse releases, checks i386 and ARM32 native
-layouts and runs both shim suites on FreeBSD x64. See [platform checks](BUILD.md#platform-checks)
+layouts and runs both shim suites on FreeBSD x64. Linux i386 runs the library
+checks under [32-bit Mono](BUILD.md#mono-library-checks) on an x64 host. See [platform checks](BUILD.md#platform-checks)
 for the test environments and coverage.
 
 NuGet publishing is a separate, tag-triggered operation. After merging

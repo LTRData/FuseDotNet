@@ -116,6 +116,42 @@ jobs:
             TEST_TARGET_FRAMEWORK=$target sh Tests/OpenFlagsTests/run.sh
           done
 
+  mono:
+    name: i386 Mono on x64 (Debian ${{ matrix.debian }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # Bookworm uses the compact file-info prefix. Trixie includes the 3.17 padding.
+        debian: [bookworm, trixie]
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6.0.0
+        with:
+          dotnet-version: 11.0.x
+      - name: Build .NET Framework 4.8 test executables
+        run: |
+          for suite in CallbackTests OpenFlagsTests; do
+            dotnet build "Tests/$suite/FuseDotNet.$suite.csproj" -c Debug -f net48 -p:TargetFrameworks=net48
+          done
+      - name: Compile i386 shims and run the library tests under Mono
+        run: |
+          docker run --rm --platform linux/386 -v "$GITHUB_WORKSPACE/Tests:/src/Tests:ro" -w /work \
+            -e TEST_TARGET_FRAMEWORK=net48 -e REQUIRE_I386_ON_X64=1 \
+            debian:${{ matrix.debian }}-slim sh -eu -c '
+              apt-get update
+              apt-get install -y --no-install-recommends gcc libc6-dev pkg-config fuse3 libfuse3-dev \
+                mono-runtime libmono-system-core4.0-cil libmono-system-numerics4.0-cil
+              mono --version
+              pkg-config --modversion fuse3
+              cp -R /src/Tests .
+              sh Tests/CallbackTests/run.sh
+              sh Tests/OpenFlagsTests/run.sh
+            '
+
   freebsd:
     name: FreeBSD 15 x64 shims and live mount (.NET 10)
     runs-on: ubuntu-24.04

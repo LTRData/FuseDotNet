@@ -8,6 +8,8 @@ sh Tests/CallbackTests/run.sh
 
 The native shim calls the actual managed delegates using FUSE 3 signatures and obtains configuration offsets from the installed headers. Checks cover rename flag handling, both overloads of all five nullable file-information callbacks, native write-back, missing paths, exceptions, the compact i386 prefix, initialization, capabilities, and untouched configuration bytes. A warmed-up truncate dispatch loop checks managed allocation.
 
+The suite compares the managed buffer sizes with native `sizeof(struct stat)` and `sizeof(struct statvfs)` before invoking callbacks. Native code also checks the returned file size and filesystem statistics, including a block count larger than 32 bits. See the [Mono instructions](../../BUILD.md#mono-library-checks) to test a 32-bit process on a 64-bit OS.
+
 The suite invokes the installed libfuse for version and argument-error tests, including through FuseService. Expected diagnostics on standard error include a bad mount point, a missing mount point and an unknown option. None of these calls mounts a filesystem.
 
 Timestamp checks obtain `UTIME_NOW` and `UTIME_OMIT` from the native headers and pass all combinations with explicit timestamps through the `utimens` callback. They verify `timespec` layout, recognition of both signals regardless of `tv_sec`, current-time conversion and unchanged millisecond conversion of explicit timestamps.

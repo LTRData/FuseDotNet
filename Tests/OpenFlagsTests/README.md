@@ -10,6 +10,8 @@ The native shim obtains open-flag values and file-info offsets from the installe
 
 The C helper also sets named bitfields individually. Tests compare the resulting native bytes with managed option writes, checking adjacent fields, padding, unknown bits and tail guards. Select matching headers and the runtime library with `FUSE_CFLAGS` and `LD_LIBRARY_PATH`.
 
+The [Mono build](../../BUILD.md#mono-library-checks) runs the library flag, file-info and mode checks above. The MirrorFs and timestamp checks below run on .NET 10 and 11.
+
 MirrorFs checks use disposable backing files and its real callbacks. They cover unsupported rename flags, truncation after replacement or unlink, invalid handles, read/write append, missing files without O_CREAT, explicit/exclusive creation, truncation, external file growth, concurrent writes through separate append handles, release cleanup and the distinct writeback-cache behavior.
 
 Timestamp checks use native `UTIME_NOW` and `UTIME_OMIT` values and exercise every combination of current, omitted and explicit access/modification times. They verify that omitted timestamps remain unchanged and that a request setting both timestamps to now uses one current-time value.

@@ -32,10 +32,30 @@ The [platform workflow](.github/workflows/platform-tests.yml) adds the following
 
 - Ubuntu 26.04 x64 and ARM64 run both shim suites and the [Linux live tests](Tests/LiveTests/README.md) on .NET 10 and 11. Live tests check open files after replacement and unlink, direct I/O and shared mappings. CI sets `REQUIRE_DIRECT_IO_MMAP=1` so both mapping modes must run.
 - Linux x64 runs both shim suites against pinned libfuse releases from 3.10.5 through 3.18.2. The matrix covers the bitfield change between 3.14.0 and 3.14.1 and the file handle alignment change in 3.17.
-- Each release also supplies the headers for [compile-time layout checks](Tests/CallbackTests/layout32.c) using Linux i386 and ARM32 cross-compilers. Managed execution on 32-bit platforms requires separate testing.
+- Each release also supplies the headers for [compile-time layout checks](Tests/CallbackTests/layout32.c) using Linux i386 and ARM32 cross-compilers. ARM32 managed execution still requires separate testing.
+- Debian 12 and 13 i386 containers run the [Mono library checks](#mono-library-checks) on x64 hosts. Their libfuse packages exercise both the compact and padded file information layouts.
 - A FreeBSD 15 amd64 VM runs both shim suites and the [FreeBSD live mount test](Tests/LiveTests/README.md#freebsd) on .NET 10. Install `dotnet`, `fusefs-libs3` and `pkgconf` from the latest package branch. Only the live test needs the `fusefs` kernel module and mount permissions.
 
 For live tests, use a disposable backing directory and mount point with appropriate FUSE permissions; MirrorFs can modify backing data. Unmount before releasing resources. Test concurrency where relevant and record host OS, architecture, native libfuse version and runtime. A native shim pass is not live filesystem qualification.
+
+## Mono library checks
+
+Build the two `net48` executables with the .NET SDK. The build host and the Mono test host can differ.
+
+```sh
+for suite in CallbackTests OpenFlagsTests; do
+    dotnet build "Tests/$suite/FuseDotNet.$suite.csproj" -c Debug -f net48 -p:TargetFrameworks=net48
+done
+```
+
+Run the following commands with Mono, a C compiler, pkg-config and libfuse 3 development files for the same process architecture. If using a separate test host, copy the `Tests` directory including `Tests/Debug/net48`. The scripts compile the native shims and run the prebuilt executables.
+
+```sh
+TEST_TARGET_FRAMEWORK=net48 sh Tests/CallbackTests/run.sh
+TEST_TARGET_FRAMEWORK=net48 sh Tests/OpenFlagsTests/run.sh
+```
+
+CI sets `REQUIRE_I386_ON_X64=1` to verify that the callback tests run as an x86 process with four-byte pointers on an x64 OS. The native `stat` and `statvfs` layouts must match the process. Mono runs the library tests only. MirrorFs uses native append handles that Mono's `FileStream` cannot open, so the MirrorFs checks and live mounts run on modern .NET.
 
 ## Packages
 
