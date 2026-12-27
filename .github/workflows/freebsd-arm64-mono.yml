@@ -43,8 +43,11 @@ jobs:
         run: |
           mkdir -p Tests/Debug/ports
           cd Tests/Debug/ports
+          # The Perl and Python ports supply version metadata even with preinstalled packages.
+          root="freebsd-ports-$PORTS_REVISION"
           curl --retry 3 -fsSL "https://codeload.github.com/freebsd/freebsd-ports/tar.gz/$PORTS_REVISION" \
-            | tar -xz --strip-components=1 freebsd-ports-"$PORTS_REVISION"/{Mk,Templates,Keywords,Tools/scripts,lang/mono6.8}
+            | tar -xz --strip-components=1 "$root"/{Mk,Templates,Keywords,Tools/scripts} \
+                "$root"/lang/{mono6.8,perl5.42/version.mk,python312/Makefile.version}
           mkdir distfiles
           cd distfiles
           curl --retry 3 -fsSLO https://download.mono-project.com/sources/mono/mono-6.8.0.123.tar.xz
