@@ -63,6 +63,10 @@ internal static class Program
             Equal(Native.file_info_offset((uint)i), (nuint)Marshal.OffsetOf<FuseFileInfo>(fields[i]), fields[i]);
         }
         var info = new FuseFileInfo();
+        info.options = FuseFileInfoOptions.direct_io;
+        Equal(1, Native.GetDirectIo(ref info), "managed direct_io reaches native bitfield");
+        Native.SetFlush(ref info);
+        Equal(FuseFileInfoOptions.direct_io | FuseFileInfoOptions.flush, info.options, "native flush visible");
         var raw = Native.open_flag_value(2) | Native.open_flag_value(5) | unchecked((int)0x80000000);
         Native.set_flags(ref info, raw);
         Equal(raw, (int)info.flags, "native-to-managed unknown bits preserved");
@@ -307,6 +311,10 @@ internal static class Program
 
     private static class Native
     {
+        [DllImport("open_flags_tests", EntryPoint = "get_direct_io", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int GetDirectIo(ref FuseFileInfo info);
+        [DllImport("open_flags_tests", EntryPoint = "set_flush", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern void SetFlush(ref FuseFileInfo info);
         [DllImport("open_flags_tests", CallingConvention = CallingConvention.Cdecl)]
         internal static extern int open_flag_value(uint index);
         [DllImport("open_flags_tests", CallingConvention = CallingConvention.Cdecl)]

@@ -19,6 +19,9 @@ int open_flag_value(unsigned int index)
     return index < sizeof(values) / sizeof(values[0]) ? values[index] : -1;
 }
 
+int get_direct_io(const struct fuse_file_info *info) { return info->direct_io; }
+void set_flush(struct fuse_file_info *info) { info->flush = 1; }
+
 void set_flags(struct fuse_file_info *info, int flags) { info->flags = flags; }
 int get_flags(const struct fuse_file_info *info) { return info->flags; }
 size_t flags_size(void) { return sizeof(((struct fuse_file_info *)0)->flags); }
