@@ -1,24 +1,48 @@
 // Set timestamps independently of the time ABI used by the libfuse headers.
 #if defined(__linux__)
+#define _GNU_SOURCE
 #undef _TIME_BITS
 #define _TIME_BITS 64
-#endif
+#include <sys/syscall.h>
+#include <unistd.h>
+#else
 #define _POSIX_C_SOURCE 200809L
+#endif
 #include <fcntl.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <sys/stat.h>
 #include <time.h>
 
-_Static_assert(sizeof(time_t) == 8, "The timestamp fixture requires 64-bit time_t");
+#ifdef SYS_utimensat_time64
+#include <linux/time_types.h>
+#else
+_Static_assert(sizeof(time_t) == 8, "The timestamp fixture requires time64 support");
+#endif
+
+// Unlike time_size() in native.c this reports the widest time ABI offered by libc.
+size_t libc_time_size(void) { return sizeof(time_t); }
+
+static int set_times(int fd, const char *path, int64_t access, long access_ns, int64_t modification)
+{
+#ifdef SYS_utimensat_time64
+    // Older glibc ignores _TIME_BITS. Seed future dates independently of
+    // MirrorFs using the kernel ABI. A NULL path targets the open descriptor.
+    if (sizeof(time_t) == 4) {
+        const struct __kernel_timespec times[] = { { access, access_ns }, { modification, 987654321 } };
+        return syscall(SYS_utimensat_time64, fd, path, times, 0);
+    }
+#endif
+    const struct timespec times[] = { { access, access_ns }, { modification, 987654321 } };
+    return path ? utimensat(fd, path, times, 0) : futimens(fd, times);
+}
 
 int set_file_times(int fd, int64_t access, int64_t modification)
 {
-    const struct timespec times[] = { { access, 123456789 }, { modification, 987654321 } };
-    return futimens(fd, times);
+    return set_times(fd, NULL, access, 123456789, modification);
 }
 
 int set_future_mtime(const char *path, int64_t seconds)
 {
-    const struct timespec times[] = { { 0, UTIME_OMIT }, { seconds, 987654321 } };
-    return utimensat(AT_FDCWD, path, times, 0);
+    return set_times(AT_FDCWD, path, 0, UTIME_OMIT, seconds);
 }

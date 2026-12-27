@@ -16,7 +16,9 @@ All three runtimes check the errors for a missing append target without `O_CREAT
 
 The suite checks native descriptor release, write-only access, read-only truncation errors and allocation inside a file and beyond EOF. It verifies that a positioned write followed by an append through a second handle preserves both writes before and after release. It also extends an unlinked sparse file beyond 4 GiB, appends two bytes and verifies the size and contents.
 
-[A separate C helper](time64.c) sets timestamps with 64-bit `time_t` independently of the libfuse ABI. All targets open existing files dated just past the 2038 cutoff and in 2100, verify nanoseconds, append and write at offsets beyond 4 GiB. They also update permissions and timestamps by path and by handle after unlink, checking that a replacement file stays unchanged. Native conversion must report `EOVERFLOW` for timestamps outside the time32 range and preserve them on time64.
+[A separate C helper](time64.c) requests 64-bit `time_t` independently of the libfuse ABI. When older glibc only provides 32-bit time, the helper uses the Linux `utimensat_time64` system call to prepare future timestamps by path and by descriptor. All targets open existing files dated just past the 2038 cutoff and in 2100, verify nanoseconds, append and write at offsets beyond 4 GiB. Native conversion must report `EOVERFLOW` for timestamps outside the time32 range and preserve them on time64.
+
+The tests update permissions and timestamps by path and by handle after unlink, checking that a replacement file stays unchanged. On older glibc they verify nanosecond precision through the last second of signed 32-bit time. Both setters must reject seconds above and below that range with `EOVERFLOW`, leave both timestamps unchanged on error and ignore out-of-range seconds for `UTIME_NOW` and `UTIME_OMIT`.
 
 All three runtimes use native `UTIME_NOW` and `UTIME_OMIT` values to exercise every combination of current, omitted and explicit access/modification times. They verify that omitted timestamps remain unchanged and that a request setting both timestamps to now uses one current-time value.
 
