@@ -15,7 +15,23 @@
 #include <time.h>
 
 #ifdef SYS_utimensat_time64
+#include <errno.h>
 #include <linux/time_types.h>
+#include <stdio.h>
+
+// Mono redirects only the two fixed syscall signatures in the test assembly.
+// The native fixtures and libc's own calls still use the real syscall.
+long fail_utimensat_time64(long number, int fd, const char *path, const struct __kernel_timespec *times, int flags)
+{
+    if (number != SYS_utimensat_time64 || !times || flags != 0 || (path ? fd != AT_FDCWD : fd < 0)) {
+        errno = EINVAL;
+        return -1;
+    }
+
+    fputs(path ? "ENOSYS: path\n" : "ENOSYS: handle\n", stderr);
+    errno = ENOSYS;
+    return -1;
+}
 #else
 _Static_assert(sizeof(time_t) == 8, "The timestamp fixture requires time64 support");
 #endif

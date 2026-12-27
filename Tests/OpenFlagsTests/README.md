@@ -22,9 +22,12 @@ The tests set timestamps through 2100 by path and by handle after unlink, checki
 
 On Debian 11 i386 and ARM32, `REQUIRE_LEGACY_GLIBC=1` checks that libc lacks the time64 setters so the suite exercises the real `utimensat_time64` syscall.
 
-Set `TEST_TIME64_ENOSYS=1` on older glibc to run a separate Mono process under `strace` after the full suite. CI enables this on i386 and on ARM64 runners that execute ARM32 code natively. When the workflow enables QEMU user-mode emulation, it logs a skip for this check because guest `ptrace` is unavailable.
+On older glibc, `TEST_TIME64_ENOSYS` selects how a separate Mono process simulates a missing syscall after the full suite.
 
-The script verifies that `strace` injected `ENOSYS` for `utimensat_time64`. Both time32 setters must preserve nanoseconds through the last representable second, reject seconds above and below the signed 32-bit range with `EOVERFLOW`, and leave both timestamps unchanged on error. The tests also pass out-of-range seconds with `UTIME_NOW` and `UTIME_OMIT` to verify that the setters ignore them.
+- `1` uses `strace` on i386 and native ARM32. The script checks the trace for an injected `ENOSYS` from `utimensat_time64`.
+- `dllmap` works under QEMU user-mode emulation, where guest `ptrace` is unavailable. The script applies a [Mono DllMap configuration](time64.config) to a temporary copy of the test assembly. It redirects MirrorFs's two `libc` imports of `syscall` to a [test helper](time64.c) and requires evidence of injection by both path and open handle. The time32 setters and libc's internal syscalls still run normally.
+
+Both modes check that the time32 setters preserve nanoseconds through the last representable second, reject seconds above and below the signed 32-bit range with `EOVERFLOW`, and leave both timestamps unchanged on error. The tests also pass out-of-range seconds with `UTIME_NOW` and `UTIME_OMIT` to verify that the setters ignore them.
 
 All three runtimes use native `UTIME_NOW` and `UTIME_OMIT` values to exercise every combination of current, omitted and explicit access/modification times. They verify that omitted timestamps remain unchanged and that a request setting both timestamps to now uses one current-time value.
 

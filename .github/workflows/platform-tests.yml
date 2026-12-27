@@ -226,7 +226,8 @@ jobs:
               'deb http://archive.debian.org/debian-security bullseye-security main' >/etc/apt/sources.list
             export REQUIRE_LEGACY_GLIBC=1
             if [ "$ARCH" = armhf ] && [ -n "${QEMU_ARM:-}" ]; then
-              echo "SKIP: utimensat_time64 ENOSYS injection requires ptrace, unavailable under QEMU user-mode emulation"
+              # QEMU user mode cannot trace guest syscalls with ptrace.
+              export TEST_TIME64_ENOSYS=dllmap
             else
               export TEST_TIME64_ENOSYS=1
             fi
