@@ -31,7 +31,12 @@ public static class Program
             Console.ForegroundColor = ConsoleColor.Red;
             Console.Error.WriteLine(ex);
             Console.ResetColor();
-            return ex is PosixException pex ? (int)pex.NativeErrorCode : ex.HResult;
+            return ex switch
+            {
+                FuseMountException mount => (int)mount.Result,
+                PosixException posix => posix.NativeErrorCode,
+                _ => ex.HResult
+            };
         }
     }
 }

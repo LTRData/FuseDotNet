@@ -60,16 +60,30 @@ public static class Fuse
     /// switches, version etc.
     /// </summary>
     /// <param name="args">Command line arguments to pass to fuse_main().</param>
-    /// <returns><see cref="PosixResult"/> from fuse_main()</returns>
-    public static PosixResult CallMain(IEnumerable<string> args)
+    /// <returns>The exit status returned by libfuse.</returns>
+    public static FuseMainResult CallMain(IEnumerable<string> args)
+        => RunMain(args, null);
+
+    private static FuseMainResult RunMain(IEnumerable<string> args, FuseOperations? operations)
     {
-        var utf8args = args.Select(StringToCoTaskMemUTF8).ToArray();
+        var arguments = args as string[] ?? args.ToArray();
+        // Keep argv[argc] NULL, including when there are no options.
+        var argv = new nint[arguments.Length + 1];
+        try
+        {
+            for (var i = 0; i < arguments.Length; i++)
+            {
+                argv[i] = StringToCoTaskMemUTF8(arguments[i]);
+            }
 
-        var status = NativeMethods.fuse_main_real(utf8args.Length, utf8args, null, 0, 0);
-
-        Array.ForEach(utf8args, FreeCoTaskMemUTF8);
-
-        return status;
+            return NativeMethods.fuse_main_real(arguments.Length, argv, operations,
+                operations is null ? 0 : Marshal.SizeOf(operations), 0);
+        }
+        finally
+        {
+            GC.KeepAlive(operations);
+            Array.ForEach(argv, FreeCoTaskMemUTF8);
+        }
     }
 
     /// <summary>
@@ -79,7 +93,7 @@ public static class Fuse
     /// <param name="operations">Instance of <see cref="IFuseOperations"/> that will be called for each request made by the kernel.</param>
     /// <param name="args">Command line arguments to pass to fuse_main().</param>
     /// <param name="logger"><see cref="ILogger"/> that will log all FuseDotNet debug information.</param>
-    /// <exception cref="PosixException">If the mount fails.</exception>
+    /// <exception cref="FuseMountException">If libfuse returns a failure status.</exception>
     public static void Mount(this IFuseOperations operations, IEnumerable<string> args, ILogger? logger = null)
     {
         logger ??= new NullLogger();
@@ -132,17 +146,10 @@ public static class Fuse
             lseek = null, // fuseOperationProxy.lseek
         };
 
-        var utf8args = args.Select(StringToCoTaskMemUTF8).ToArray();
-
-        var status = NativeMethods.fuse_main_real(utf8args.Length, utf8args, fuseOperations, Marshal.SizeOf(fuseOperations), 0);
-
-        Array.ForEach(utf8args, FreeCoTaskMemUTF8);
-
-        GC.KeepAlive(fuseOperations);
-
-        if (status != PosixResult.Success)
+        var status = RunMain(args, fuseOperations);
+        if (status != FuseMainResult.Success)
         {
-            throw new PosixException(status);
+            throw new FuseMountException(status);
         }
     }
 

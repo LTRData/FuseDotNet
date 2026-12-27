@@ -44,6 +44,7 @@ internal static class Program
         operations.ThrowOnRename = true;
         Equal(-(int)PosixResult.EACCES, Native.invoke_rename(proxy.rename, 0), "exception translated at native boundary");
 
+        CheckMainResults();
         CheckCapabilities();
         CheckInit(new TestOperations());
         CheckUTime();
@@ -191,6 +192,59 @@ internal static class Program
             var expected = DateTimeOffset.FromUnixTimeMilliseconds((long)seconds * 1000 + (long)nanoseconds / 1000000);
             Equal(expected, actual.ToDateTime(), "explicit timestamp keeps millisecond conversion");
         }
+    }
+
+    private static void CheckMainResults()
+    {
+        FuseMainResult[] statuses =
+        [
+            FuseMainResult.Success, FuseMainResult.InvalidArguments, FuseMainResult.NoMountPoint,
+            FuseMainResult.SetupFailed, FuseMainResult.MountFailed, FuseMainResult.DaemonizeFailed,
+            FuseMainResult.SignalHandlersFailed, FuseMainResult.RuntimeError, FuseMainResult.LoopError
+        ];
+        for (var i = 0; i < statuses.Length; i++)
+        {
+            Equal(i, (int)statuses[i], "libfuse exit code");
+            if (i != 0)
+            {
+                var error = new FuseMountException(statuses[i]);
+                Equal(statuses[i], error.Result, "typed exit code");
+                Equal(true, error.Message.Contains($"code {i}:"), "numeric exit code");
+                Equal(true, error.Message.Contains("standard error"), "native diagnostic hint");
+                Equal(false, error.Message.Contains("Unknown"), "recognized error");
+            }
+        }
+
+        var unknown = new FuseMountException((FuseMainResult)1234);
+        Equal(1234, (int)unknown.Result, "unknown status preserved");
+        Equal(true, unknown.Message.Contains("1234: Unknown"), "unknown status message");
+        Equal(PosixResult.EIO, unknown.ToPosixResult(), "mount status cannot become a callback errno");
+        Equal(PosixResult.EACCES, new PosixException(PosixResult.EACCES).ToPosixResult(), "POSIX errors unchanged");
+
+        // All failure cases stop before fuse_mount, even on a host with /dev/fuse.
+        Equal(FuseMainResult.Success, Fuse.CallMain(["test", "--version"]), "version query");
+        Equal(FuseMainResult.InvalidArguments, Fuse.CallMain(["test", "-f", "/dev/null/invalid"]), "bad mount point");
+        Equal(FuseMainResult.NoMountPoint, Fuse.CallMain(["test", "-f"]), "missing mount point");
+        using var operations = new TestOperations();
+        try
+        {
+            operations.Mount(["test", "-f", "--no-such-option", Path.GetTempPath()]);
+            throw new InvalidOperationException("Mount should have rejected the option");
+        }
+        catch (FuseMountException ex)
+        {
+            Equal(FuseMainResult.SetupFailed, ex.Result, "Mount reports the libfuse setup status");
+        }
+
+        using var service = new FuseService(new TestOperations(), ["test", "-f"]);
+        Exception? failure = null;
+        var stopped = false;
+        service.Error += (_, args) => failure = args.Exception;
+        service.Stopped += (_, _) => stopped = true;
+        service.Start();
+        Equal(true, service.WaitForExit(TimeSpan.FromSeconds(10)), "failed service exits");
+        Equal(true, failure is FuseMountException { Result: FuseMainResult.NoMountPoint }, "typed service error");
+        Equal(false, stopped, "failure does not report a normal stop");
     }
 
     private static void CheckCapabilities()
