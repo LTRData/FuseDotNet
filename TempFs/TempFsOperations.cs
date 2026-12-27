@@ -101,7 +101,7 @@ internal class TempFsOperations : IFuseOperations
 
     public PosixResult Open(ReadOnlyNativeMemory<byte> fileNamePtr, ref FuseFileInfo fileInfo) => PosixResult.Success;
 
-    public void Init(ref FuseConnInfo fuse_conn_info)
+    public void Init(ref FuseConnInfo fuse_conn_info, ref FuseConfig config)
         => Console.WriteLine($"Initializing file system, driver capabilities: {fuse_conn_info.capable}, requested: {fuse_conn_info.want}");
 
     public PosixResult Access(ReadOnlyNativeMemory<byte> fileNamePtr, PosixAccessMode mask) => PosixResult.Success;
@@ -130,7 +130,7 @@ internal class TempFsOperations : IFuseOperations
     
     public PosixResult SymLink(ReadOnlyNativeMemory<byte> from, ReadOnlyNativeMemory<byte> to) => PosixResult.Success;
     
-    public PosixResult Rename(ReadOnlyNativeMemory<byte> from, ReadOnlyNativeMemory<byte> to) => PosixResult.Success;
+    public PosixResult Rename(ReadOnlyNativeMemory<byte> from, ReadOnlyNativeMemory<byte> to, FuseRenameFlags flags) => PosixResult.ENOSYS;
     
     public PosixResult Truncate(ReadOnlyNativeMemory<byte> fileNamePtr, long size) => PosixResult.Success;
     

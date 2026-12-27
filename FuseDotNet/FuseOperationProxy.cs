@@ -216,22 +216,7 @@ internal sealed class FuseOperationProxy(IFuseOperations operations, ILogger log
                 return -PosixResult.EINVAL;
             }
 
-            PosixResult result;
-
-            if (operations is IFuseRenameWithFlags renameOperations)
-            {
-                result = renameOperations.Rename(FuseHelper.SpanFromIntPtr(path), FuseHelper.SpanFromIntPtr(target), flags);
-            }
-            else if (flags == FuseRenameFlags.None)
-            {
-                result = operations.Rename(FuseHelper.SpanFromIntPtr(path), FuseHelper.SpanFromIntPtr(target));
-            }
-            else
-            {
-                return -PosixResult.EINVAL;
-            }
-
-            return -result;
+            return -operations.Rename(FuseHelper.SpanFromIntPtr(path), FuseHelper.SpanFromIntPtr(target), flags);
         }
         catch (Exception ex)
         {
@@ -342,20 +327,12 @@ internal sealed class FuseOperationProxy(IFuseOperations operations, ILogger log
     {
         try
         {
-            if (operations is IFuseInitWithConfig initOperations)
+            if (config == 0)
             {
-                if (config == 0)
-                {
-                    throw new ArgumentException("Missing FUSE configuration", nameof(config));
-                }
-
-                initOperations.Init(ref fuse_conn_info, ref *(FuseConfig*)config);
-            }
-            else
-            {
-                operations.Init(ref fuse_conn_info);
+                throw new ArgumentException("Missing FUSE configuration", nameof(config));
             }
 
+            operations.Init(ref fuse_conn_info, ref *(FuseConfig*)config);
             return 0;
         }
         catch (Exception ex)
@@ -548,4 +525,3 @@ internal sealed class FuseOperationProxy(IFuseOperations operations, ILogger log
         }
     }
 }
-

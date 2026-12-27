@@ -83,7 +83,7 @@ internal class MirrorFsOperations(string basePath) : IFuseOperations
         }
     }
 
-    public void Init(ref FuseConnInfo fuse_conn_info)
+    public void Init(ref FuseConnInfo fuse_conn_info, ref FuseConfig config)
         => writebackCache = fuse_conn_info.want.HasFlag(FuseCapabilities.WritebackCache);
     
     public PosixResult IoCtl(ReadOnlyNativeMemory<byte> readOnlySpan, int cmd, nint arg, ref FuseFileInfo fileInfo, FuseIoctlFlags flags, nint data) => PosixResult.ENOSYS;
@@ -186,8 +186,13 @@ internal class MirrorFsOperations(string basePath) : IFuseOperations
 
     public PosixResult ReleaseDir(ReadOnlyNativeMemory<byte> fileNamePtr, ref FuseFileInfo fileInfo) => PosixResult.Success;
 
-    public PosixResult Rename(ReadOnlyNativeMemory<byte> from, ReadOnlyNativeMemory<byte> to)
+    public PosixResult Rename(ReadOnlyNativeMemory<byte> from, ReadOnlyNativeMemory<byte> to, FuseRenameFlags flags)
     {
+        if (flags != FuseRenameFlags.None)
+        {
+            return PosixResult.EINVAL;
+        }
+
         File.Move(GetPath(from), GetPath(to));
         return PosixResult.Success;
     }

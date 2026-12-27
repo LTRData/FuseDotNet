@@ -21,6 +21,7 @@ internal static class Program
         try
         {
             CheckMirror(root);
+            CheckRename(root);
             CheckConcurrentAppend(root);
             CheckWriteback(root);
             CheckTimestamps(root);
@@ -188,6 +189,22 @@ internal static class Program
         Equal("after", File.ReadAllText(path), "truncate and append both honored");
     }
 
+    private static unsafe void CheckRename(string root)
+    {
+        using var operations = new MirrorFsOperations(root);
+        File.WriteAllText(Path.Join(root, "from"), "source");
+        File.WriteAllText(Path.Join(root, "to"), "target");
+        fixed (byte* from = "/from\0"u8, to = "/to\0"u8)
+        {
+            foreach (var flags in new[] { FuseRenameFlags.Exchange, FuseRenameFlags.NoReplace })
+            {
+                Equal(PosixResult.EINVAL, operations.Rename(new((nint)from, 5), new((nint)to, 3), flags), "unsupported rename");
+                Equal("source", File.ReadAllText(Path.Join(root, "from")), "rename preserves source");
+                Equal("target", File.ReadAllText(Path.Join(root, "to")), "rename preserves destination");
+            }
+        }
+    }
+
     private static void CheckConcurrentAppend(string root)
     {
         using var operations = new MirrorFsOperations(root);
@@ -216,7 +233,8 @@ internal static class Program
     {
         using var operations = new MirrorFsOperations(root);
         var conn = new FuseConnInfo { want = FuseCapabilities.WritebackCache };
-        operations.Init(ref conn);
+        var config = new FuseConfig();
+        operations.Init(ref conn, ref config);
         var path = Path.Combine(root, "writeback");
         File.WriteAllText(path, "abcdef");
         var info = Open(operations, "/writeback", PosixOpenFlags.Write | PosixOpenFlags.Append);
