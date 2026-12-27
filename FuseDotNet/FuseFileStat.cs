@@ -23,13 +23,21 @@ public struct FuseFileStat
         }
         else if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux) && RuntimeInformation.ProcessArchitecture == Architecture.X86)
         {
-            UsesTime32 = true;
-            pMarshalToNative = (nint pNative, in FuseFileStat stat) => ((LinuxX86FileStat*)pNative)->Initialize(stat);
-            NativeStructSize = sizeof(LinuxX86FileStat);
+            UsesTime32 = Linux32Time64FileStat.DetectTime32();
+            if (UsesTime32)
+            {
+                pMarshalToNative = (nint pNative, in FuseFileStat stat) => ((LinuxX86FileStat*)pNative)->Initialize(stat);
+                NativeStructSize = sizeof(LinuxX86FileStat);
+            }
+            else
+            {
+                pMarshalToNative = (nint pNative, in FuseFileStat stat) => ((Linux32Time64FileStat.X86*)pNative)->Initialize(stat);
+                NativeStructSize = sizeof(Linux32Time64FileStat.X86);
+            }
         }
         else if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux) && RuntimeInformation.ProcessArchitecture == Architecture.Arm)
         {
-            UsesTime32 = LinuxArm32Time64FileStat.DetectTime32();
+            UsesTime32 = Linux32Time64FileStat.DetectTime32();
             if (UsesTime32)
             {
                 pMarshalToNative = (nint pNative, in FuseFileStat stat) => ((LinuxArm32FileStat*)pNative)->Initialize(stat);
@@ -37,8 +45,8 @@ public struct FuseFileStat
             }
             else
             {
-                pMarshalToNative = (nint pNative, in FuseFileStat stat) => ((LinuxArm32Time64FileStat*)pNative)->Initialize(stat);
-                NativeStructSize = sizeof(LinuxArm32Time64FileStat);
+                pMarshalToNative = (nint pNative, in FuseFileStat stat) => ((Linux32Time64FileStat.Arm*)pNative)->Initialize(stat);
+                NativeStructSize = sizeof(Linux32Time64FileStat.Arm);
             }
         }
 #if NETCOREAPP
@@ -264,6 +272,7 @@ public struct LinuxArm64FileStat
 }
 
 /// <summary>Linux i386 stat layout with 64-bit file offsets and 32-bit timestamps.</summary>
+/// <remarks>Use <see cref="FuseFileStat.MarshalToNative"/> to select the loaded libfuse time ABI.</remarks>
 [StructLayout(LayoutKind.Sequential, Pack = 4)]
 public struct LinuxX86FileStat
 {
@@ -272,7 +281,6 @@ public struct LinuxX86FileStat
         checked
         {
             st_dev = stat.st_dev;
-            st_ino = stat.st_ino;
             st_ino = stat.st_ino;
             st_nlink = (int)stat.st_nlink;
             st_mode = stat.st_mode;

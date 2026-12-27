@@ -27,6 +27,12 @@ internal static class Program
         // Check the buffer sizes before a callback writes into either native structure.
         var timeBits = 8 * (int)Native.TimeSize();
         Console.WriteLine($"Native time_t {timeBits} bits, stat {Native.StatSize()} bytes, timespec {Native.timespec_size()} bytes");
+        if (Environment.GetEnvironmentVariable("I386_TIME_BITS") is { } i386Bits)
+        {
+            Equal(Architecture.X86, RuntimeInformation.ProcessArchitecture, "i386 time ABI process");
+            Equal(i386Bits, timeBits.ToString(), "expected i386 time ABI");
+        }
+
         if (Environment.GetEnvironmentVariable("ARM32_TIME_BITS") is { } expectedBits)
         {
             Equal(Architecture.Arm, RuntimeInformation.ProcessArchitecture, "ARM32 process");

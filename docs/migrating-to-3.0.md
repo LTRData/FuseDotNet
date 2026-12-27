@@ -84,9 +84,11 @@ timestamps after January 2038. The new `TimeSpec(long seconds, nint nanoseconds)
 constructor also preserves sub-millisecond precision. The single-argument
 constructor still takes Unix milliseconds.
 
-Use `FuseFileStat` for file attributes. On Linux ARM32 the wrapper detects the
-time layout of the loaded libfuse once and marshals both `stat` and `utimens`
-accordingly. File sizes and block counts retain all 64 bits with either layout.
+Use `FuseFileStat` for file attributes. On Linux i386 and ARM32 the wrapper
+detects the time layout of the loaded libfuse once and marshals both `stat`
+and `utimens` accordingly. On i386 the time32 layout is 96 bytes and the
+time64 layout is 108 bytes. On ARM32 these sizes are 104 and 112 bytes.
+File sizes and block counts retain all 64 bits with either layout.
 On the older 32-bit time ABI, an out-of-range file timestamp returns
 `EOVERFLOW` through the callback.
 
