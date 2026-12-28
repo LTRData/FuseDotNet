@@ -15,10 +15,15 @@ It covers implementation, regression tests and live mount verification.
 
 **Using 3.0.1 or later?** No additional interface changes are required.
 Linux can load `libfuse3.so.4` or `libfuse3.so.3` if `fuse3` is unavailable.
-Review custom resolvers before removing them. If you read `fuse_get_context`
-directly, use `Fuse.TryGetContext(out var caller)` on the request thread
-before scheduling work. Check its return value and pass the snapshot to
-workers. See [caller information](https://github.com/LTRData/FuseDotNet#identifying-the-caller).
+If a private library is required, handle all three names in the resolver or
+set `AppContext.SetSwitch("FuseDotNet.DisableLibFuseFallback", true)` before
+first use. Otherwise a `DllNotFoundException` from a resolver for `fuse3`
+can select a system library. See [private library lookup](https://github.com/LTRData/FuseDotNet#requiring-a-private-libfuse).
+
+If you read `fuse_get_context` directly, use `Fuse.TryGetContext(out var caller)`
+on the request thread before scheduling work. All-zero IDs mean the caller is unavailable, including
+during Linux release and hidden-file cleanup. Check the return value before
+using the snapshot. See [caller information](https://github.com/LTRData/FuseDotNet#identifying-the-caller).
 
 ## API changes at a glance
 
@@ -188,8 +193,13 @@ handle. Dispose resources you own and clear `fileInfo.Context` once in `Release`
 or `ReleaseDir`. Clearing the property frees the managed handle without disposing
 the object it referenced.
 
-The property reads the loaded libfuse package version once. It accounts for the displaced
-bits in 3.14.1–3.16, including `parallel_direct_writes`, and preserves unrecognized native
+The property reads the loaded libfuse package version once. Configure native
+lookup before first access. A failed static layout initialization can leave
+`options` throwing `TypeInitializationException` even if a later `Fuse.CallMain`
+works. Fix the library installation or mapping and restart the application.
+
+The property accounts for the displaced bits in 3.14.1–3.16, including
+`parallel_direct_writes`, and preserves unrecognized native
 bits. Setting an unavailable option throws `NotSupportedException`. Set options before
 allocating an open handle so a failure cannot leak the resource.
 

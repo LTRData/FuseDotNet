@@ -49,10 +49,49 @@ FuseDotNet first asks the runtime for `fuse3`. On Linux, if loading fails, it
 tries `libfuse3.so.4` and then `libfuse3.so.3`. FreeBSD keeps the original
 `fuse3` lookup. The first successful binding serves all mounts and ABI checks
 in that copy of FuseDotNet. A missing symbol in a loaded library is an error.
-Applications can still register a .NET import resolver or use Mono dllmap
-for `fuse3` before first use. Configure a consistent mapping for all symbols.
 
 Mount privileges depend on the host configuration. On Linux, [libfuse's `fusermount3` helper](https://github.com/libfuse/libfuse#security-implications) can allow ordinary users to mount their own file systems.
+
+### Requiring a private libfuse
+
+Configure native lookup before the first libfuse call or access to
+`FuseFileInfo.options`. A `DllNotFoundException` from an application's resolver
+for `fuse3` also triggers Linux fallback. A missing private library can
+therefore select an installed system library.
+
+To keep a resolver or Mono dllmap that handles only `fuse3`, disable
+FuseDotNet's additional Linux lookups at startup.
+
+```csharp
+AppContext.SetSwitch("FuseDotNet.DisableLibFuseFallback", true);
+```
+
+The runtime still resolves `fuse3` normally. Returning zero from a .NET
+resolver lets the runtime continue searching. If the private library is
+required, propagate a load failure. The switch leaves an existing binding
+unchanged.
+
+Alternatively, a .NET application can require the same library for all three
+names. Load it once, let startup fail if it is missing, and keep the handle
+alive for the lifetime of the binding.
+
+```csharp
+using FuseDotNet;
+using System.Runtime.InteropServices;
+
+var handle = NativeLibrary.Load("/opt/myfs/lib/libfuse3.so.4");
+NativeLibrary.SetDllImportResolver(typeof(Fuse).Assembly, (name, _, _) =>
+    name is "fuse3" or "libfuse3.so.4" or "libfuse3.so.3" ? handle : 0);
+```
+
+If the assembly already has a resolver, add these names to it.
+
+**Recovery after a failed lookup.** A failed `Fuse.CallMain` library lookup
+can be retried after correcting the configuration. If libfuse lookup fails
+while initializing the native layout for `FuseFileInfo.options`, the runtime
+caches that initialization failure. Further access can keep throwing
+`TypeInitializationException` even after `CallMain` succeeds. Correct the
+configuration and restart the application.
 
 ## Implementing a file system
 

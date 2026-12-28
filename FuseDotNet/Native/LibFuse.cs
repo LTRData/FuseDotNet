@@ -44,6 +44,11 @@ internal sealed class LibFuse
         }
     }
 
+    // A resolver that requires a private library can throw the same exception as
+    // the runtime loader. Hosts can opt out of all additional Linux names.
+    private static bool FallbackDisabled
+        => AppContext.TryGetSwitch("FuseDotNet.DisableLibFuseFallback", out var disabled) && disabled;
+
     private static LibFuse Load()
     {
         // Give the host's resolver, dllmap and unversioned installation first choice.
@@ -52,7 +57,7 @@ internal sealed class LibFuse
         {
             return DefaultImports.Bind();
         }
-        catch (DllNotFoundException ex) when (RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
+        catch (DllNotFoundException ex) when (RuntimeInformation.IsOSPlatform(OSPlatform.Linux) && !FallbackDisabled)
         {
             original = ex;
         }

@@ -31,6 +31,9 @@ check_both() {
 for mode in main options entry parallel; do
     check_both "$mode" "$version"
 done
+check_both strict -
+/dotnet/$app --binding resolver-fallback "$version"
+/dotnet/$app --binding resolver-all -
 if [ "$1" = bookworm ]; then
     cp "$lib.3" /extra/
     echo "$version" > /extra/version

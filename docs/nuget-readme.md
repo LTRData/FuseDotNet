@@ -35,9 +35,20 @@ x86, x64, ARM32 and ARM64, and FreeBSD x64 and ARM64.
 
 On Linux, FuseDotNet tries `fuse3`, then `libfuse3.so.4` and `libfuse3.so.3`
 when a library cannot be loaded. This supports Debian 12 and 13 with just
-the `fuse3` runtime package. FreeBSD uses `fuse3`. Existing .NET import
-resolvers and Mono dllmap entries for `fuse3` take priority. Configure them
-before the first libfuse call.
+the `fuse3` runtime package. FreeBSD uses `fuse3`.
+
+**Private libraries.** A `DllNotFoundException` from a .NET resolver for
+`fuse3` also triggers Linux fallback. To require a private installation,
+map all three names to the same library and propagate loading errors.
+Alternatively, keep a resolver or Mono dllmap for `fuse3` and set
+`AppContext.SetSwitch("FuseDotNet.DisableLibFuseFallback", true)` at startup.
+This disables the two additional names. The runtime still searches for
+`fuse3` if a .NET resolver returns zero.
+
+Configure lookup before calling libfuse or accessing `FuseFileInfo.options`.
+If native layout initialization fails, `options` can keep throwing
+`TypeInitializationException` even after a successful `Fuse.CallMain` retry.
+Correct the configuration and restart the application.
 
 Implement [`IFuseOperations`](https://github.com/LTRData/FuseDotNet/blob/master/FuseDotNet/IFuseOperations.cs).
 For a foreground, single-threaded mount, pass your implementation and an existing

@@ -5,7 +5,10 @@ with Docker and the .NET 11 SDK. The script publishes both test programs and
 runs them in fresh Debian 12 and 13 containers without libfuse development
 files. Separate processes exercise each first use, concurrent initialization,
 missing libraries, retry, symbol errors, both SONAMEs together, an unversioned
-library, a .NET resolver and Mono dllmap. No mount or FUSE device is needed.
+library, a .NET resolver and Mono dllmap. With system libraries installed,
+the tests check the fallback opt-out on both runtimes and compare a failed
+.NET resolver for `fuse3` with a resolver requiring the same private path
+for all three names. No mount or FUSE device is needed.
 
 Install the .NET 10 SDK, a C compiler, pkg-config and libfuse 3 development headers, then run from the repository root:
 

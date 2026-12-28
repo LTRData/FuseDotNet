@@ -44,7 +44,23 @@ internal static partial class Program
             NativeLibrary.SetDllImportResolver(typeof(Fuse).Assembly, (name, _, _) =>
                 name == "fuse3" ? NativeLibrary.Load("/extra/libfuse3.so.3") : 0);
         }
+
+        if (mode is "strict" or "resolver-fallback" or "resolver-all")
+        {
+            // A missing private library raises DllNotFoundException. A resolver
+            // that maps only fuse3 leaves the versioned system names available.
+            NativeLibrary.SetDllImportResolver(typeof(Fuse).Assembly, (name, _, _) =>
+                name == "fuse3" || (mode == "resolver-all" && name is "libfuse3.so.4" or "libfuse3.so.3")
+                    ? NativeLibrary.Load("/extra/missing-private-libfuse.so")
+                    : 0);
+        }
 #endif
+        if (mode is "strict" or "resolver-all")
+        {
+            CheckPrivateLibraryFailure(mode);
+            return;
+        }
+
         switch (mode)
         {
             case "options":
@@ -67,6 +83,38 @@ internal static partial class Program
             .Select(line => line.Split(' ').Last()).Distinct().ToArray();
         Equal(1, paths.Length, $"loaded libraries {string.Join(", ", paths)}");
         Console.WriteLine($"PASS: {mode} selected {paths[0]} ({expectedVersion})");
+    }
+
+    private static void CheckPrivateLibraryFailure(string mode)
+    {
+        if (mode == "strict")
+        {
+            AppContext.SetSwitch("FuseDotNet.DisableLibFuseFallback", true);
+        }
+
+        try
+        {
+            _ = Fuse.CallMain(["test", "--version"]);
+            throw new InvalidOperationException($"{mode} unexpectedly loaded a system library");
+        }
+        catch (DllNotFoundException ex)
+        {
+            if (mode == "strict")
+            {
+                Equal(false, ex.InnerException is AggregateException, "only fuse3 attempted");
+#if NETCOREAPP
+                Equal(true, ex.Message.Contains("missing-private-libfuse.so"), "original resolver error");
+#endif
+            }
+            else
+            {
+                var errors = ((AggregateException)ex.InnerException!).InnerExceptions;
+                Equal(3, errors.Count, "all mapped names attempted");
+                Equal(true, errors.All(error => error.Message.Contains("missing-private-libfuse.so")), "private path required");
+            }
+
+            Console.WriteLine($"PASS: {mode} rejected system fallback");
+        }
     }
 
     private static unsafe void CheckDirEntry()

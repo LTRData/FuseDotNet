@@ -76,6 +76,12 @@ public static class Fuse
     /// Call %Fuse without file system operations. Useful for example to list available command line
     /// switches, version etc.
     /// </summary>
+    /// <remarks>
+    /// On Linux, a <see cref="DllNotFoundException"/> for <c>fuse3</c> also triggers lookup of
+    /// <c>libfuse3.so.4</c> and <c>libfuse3.so.3</c>, even when thrown by a custom resolver.
+    /// Set <c>AppContext.SetSwitch("FuseDotNet.DisableLibFuseFallback", true)</c> before first use
+    /// to keep only the original import name.
+    /// </remarks>
     /// <param name="args">Command line arguments to pass to fuse_main().</param>
     /// <returns>The exit status returned by libfuse.</returns>
     public static FuseMainResult CallMain(IEnumerable<string> args)

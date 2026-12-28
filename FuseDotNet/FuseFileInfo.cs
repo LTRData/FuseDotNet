@@ -84,6 +84,11 @@ public struct FuseFileInfo
     internal readonly long RawHandle => fh;
 
     /// <summary>Per-file options. Unrecognized native bits are left untouched.</summary>
+    /// <remarks>Configure libfuse lookup before first access. The native layout is initialized once.</remarks>
+    /// <exception cref="TypeInitializationException">
+    /// Native layout initialization failed. The runtime caches the failure even if a later
+    /// <see cref="Fuse.CallMain"/> succeeds. Correct the configuration and restart the application.
+    /// </exception>
     /// <exception cref="NotSupportedException">The loaded libfuse does not support a requested option.</exception>
     public FuseFileInfoOptions options
     {
