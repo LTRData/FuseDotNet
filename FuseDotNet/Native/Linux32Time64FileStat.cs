@@ -4,10 +4,17 @@ using System.Runtime.Versioning;
 
 namespace FuseDotNet.Native;
 
-// glibc's 32-bit ABIs with 64-bit time_t and off_t share the same fields.
-// ARM EABI aligns st_blocks to eight bytes, i386 aligns it to four.
 internal static class Linux32Time64FileStat
 {
+    internal enum Layout
+    {
+        Time32,
+        GlibcTime64,
+        MuslTime64
+    }
+
+    // glibc's 32-bit ABIs with 64-bit time_t and off_t share the same fields.
+    // ARM EABI aligns st_blocks to eight bytes, i386 aligns it to four.
     [StructLayout(LayoutKind.Sequential, Pack = 4)]
     private struct Header
     {
@@ -39,13 +46,24 @@ internal static class Linux32Time64FileStat
     private struct BlocksAndTimes
     {
         private long blocks;
+        private Times times;
+
+        internal void Initialize(in FuseFileStat stat)
+        {
+            blocks = stat.st_blocks;
+            times.Initialize(stat);
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential, Pack = 4)]
+    private struct Times
+    {
         private TimeSpec accessTime;
         private TimeSpec modificationTime;
         private TimeSpec changeTime;
 
         internal void Initialize(in FuseFileStat stat)
         {
-            blocks = stat.st_blocks;
             accessTime = stat.st_atim;
             modificationTime = stat.st_mtim;
             changeTime = stat.st_ctim;
@@ -79,21 +97,51 @@ internal static class Linux32Time64FileStat
         }
     }
 
+    // musl 1.2 keeps the original inode offset and appends three time64 fields.
+    // The old timestamp slots are reserved. Never narrow a timestamp into them.
+    [StructLayout(LayoutKind.Sequential, Pack = 4)]
+    internal struct MuslX86
+    {
+        private LinuxX86FileStat prefix;
+        private Times times;
+
+        internal void Initialize(in FuseFileStat stat)
+        {
+            prefix = default;
+            prefix.InitializeFields(stat);
+            times.Initialize(stat);
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential, Pack = 4)]
+    internal struct MuslArm
+    {
+        private LinuxArm32FileStat prefix;
+        private Times times;
+
+        internal void Initialize(in FuseFileStat stat)
+        {
+            prefix = default;
+            prefix.InitializeFields(stat);
+            times.Initialize(stat);
+        }
+    }
+
 #if NET5_0_OR_GREATER
     [SupportedOSPlatform("linux")]
 #endif
-    internal static unsafe bool DetectTime32()
+    internal static unsafe Layout DetectLayout()
     {
         if (!BitConverter.IsLittleEndian || sizeof(LinuxX86FileStat) != 96 || sizeof(X86) != 108
-            || sizeof(LinuxArm32FileStat) != 104 || sizeof(Arm) != 112)
+            || sizeof(LinuxArm32FileStat) != 104 || sizeof(Arm) != 112
+            || sizeof(MuslX86) != 144 || sizeof(MuslArm) != 152)
         {
             throw new PlatformNotSupportedException("Unsupported 32-bit Linux stat layout.");
         }
 
-        // libfuse's build flags determine its time ABI. fuse_add_direntry reads
-        // st_ino without using the request. Use the largest layout for storage
-        // and mark both legacy inode offsets and the shared time64 offset.
-        var stat = default(Arm);
+        // fuse_add_direntry reads st_ino without using the request. The inode
+        // moves to offset 8 only on glibc builds with _TIME_BITS=64.
+        var stat = default(MuslArm);
         ((Header*)&stat)->Inode = 64;
         ((LinuxX86FileStat*)&stat)->st_ino = 32;
         ((LinuxArm32FileStat*)&stat)->st_ino = 32;
@@ -106,6 +154,11 @@ internal static class Linux32Time64FileStat
             throw new PlatformNotSupportedException("Unrecognized 32-bit Linux libfuse stat layout.");
         }
 
-        return entry[0] == 32;
+        if (entry[0] == 64)
+        {
+            return Layout.GlibcTime64;
+        }
+
+        return LinuxLibc.IsMusl ? Layout.MuslTime64 : Layout.Time32;
     }
 }

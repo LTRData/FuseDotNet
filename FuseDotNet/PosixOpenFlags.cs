@@ -1,4 +1,5 @@
 using FuseDotNet.Extensions;
+using FuseDotNet.Native;
 using System;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
@@ -73,6 +74,8 @@ public readonly struct PosixOpenFlags(int value) : IEquatable<PosixOpenFlags>
     {
         if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
         {
+            // musl includes O_SEARCH (O_PATH) in O_ACCMODE.
+            AccessModes = LinuxLibc.IsMusl ? 0x00200003 : 3;
             NonBlocking = 0x00000800;
             Append = 0x00000400;
             Async = 0x00002000;
@@ -104,6 +107,7 @@ public readonly struct PosixOpenFlags(int value) : IEquatable<PosixOpenFlags>
         }
         else if (FuseHelper.IsFreeBsd && RuntimeInformation.ProcessArchitecture is Architecture.X64 or Architecture.Arm64)
         {
+            AccessModes = 3;
             NonBlocking = 0x00000004;
             Append = 0x00000008;
             Async = 0x00000040;
@@ -127,7 +131,7 @@ public readonly struct PosixOpenFlags(int value) : IEquatable<PosixOpenFlags>
     public static readonly PosixOpenFlags Read = 0;
     public static readonly PosixOpenFlags Write = 1;
     public static readonly PosixOpenFlags ReadWrite = 2;
-    public static readonly PosixOpenFlags AccessModes = 3;
+    public static readonly PosixOpenFlags AccessModes;
     public static readonly PosixOpenFlags NonBlocking;
     public static readonly PosixOpenFlags Append;
     public static readonly PosixOpenFlags Async;

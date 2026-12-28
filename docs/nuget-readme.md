@@ -23,6 +23,7 @@ before deploying. The same guide is included in this package at
 - **Working with native layouts?** Review `FuseFileInfo.options`, the underlying
   type of `FuseFileInfoOptions` and the 64-bit seconds in `TimeSpec`. On 32-bit
   Linux, use a time64 build of libfuse to set dates beyond January 2038.
+  The wrapper detects glibc time32, glibc time64 and musl 1.2 time64 layouts.
 
 ## Mounting a filesystem
 

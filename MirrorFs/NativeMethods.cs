@@ -1,5 +1,6 @@
 using FuseDotNet;
 using FuseDotNet.Extensions;
+using FuseDotNet.Native;
 using LTRData.Extensions.Native.Memory;
 using Microsoft.Win32.SafeHandles;
 using System.Runtime.InteropServices;
@@ -16,8 +17,9 @@ internal static class NativeMethods
     private const int AtFdcwd = -100;
     private static readonly bool IsFreeBsd = RuntimeInformation.IsOSPlatform(OSPlatform.Create("FREEBSD"));
 
-    // off_t is already 64 bits on all our 64-bit targets. On 32-bit Linux
-    // use the large-file symbols explicitly, independently of libfuse's time ABI.
+    // musl uses 64-bit off_t even in 32-bit processes and may omit the *64 aliases.
+    private static readonly bool UseLargeFileSymbols = IntPtr.Size == 4 && !LinuxLibc.IsMusl;
+
     [DllImport("libc", EntryPoint = "open", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true, SetLastError = true)]
     private static extern int Open([MarshalAs(UnmanagedType.LPUTF8Str)] string path, int flags, uint mode);
 
@@ -94,7 +96,7 @@ internal static class NativeMethods
             }
 
             var nativeFlags = (flags & supported) | PosixOpenFlags.CloseOnExec;
-            var fd = IntPtr.Size == 4 ? Open64(path, nativeFlags, mode) : Open(path, nativeFlags, mode);
+            var fd = UseLargeFileSymbols ? Open64(path, nativeFlags, mode) : Open(path, nativeFlags, mode);
             if (fd < 0)
             {
                 throw new PosixException(Marshal.GetLastWin32Error());
@@ -106,7 +108,7 @@ internal static class NativeMethods
         internal PosixResult ReadAt(NativeMemory<byte> buffer, long offset, out int length)
         {
             var count = (nuint)buffer.Length;
-            var result = IntPtr.Size == 4
+            var result = UseLargeFileSymbols
                 ? PRead64(this, buffer.Address, count, offset)
                 : PRead(this, buffer.Address, count, offset);
             return TransferResult(result, out length);
@@ -121,7 +123,7 @@ internal static class NativeMethods
                 return TransferResult(Write(this, buffer.Address, count), out length);
             }
 
-            var result = IntPtr.Size == 4
+            var result = UseLargeFileSymbols
                 ? PWrite64(this, buffer.Address, count, offset)
                 : PWrite(this, buffer.Address, count, offset);
             return TransferResult(result, out length);
@@ -134,7 +136,7 @@ internal static class NativeMethods
                 return PosixResult.EBADF;
             }
 
-            return Status(IntPtr.Size == 4 ? FTruncate64(this, length) : FTruncate(this, length));
+            return Status(UseLargeFileSymbols ? FTruncate64(this, length) : FTruncate(this, length));
         }
 
         internal PosixResult Allocate(long offset, long length)
@@ -145,7 +147,7 @@ internal static class NativeMethods
                 return PosixFAllocate(this, offset, length);
             }
 
-            return Status(IntPtr.Size == 4 ? FAllocate64(this, 0, offset, length) : FAllocate(this, 0, offset, length));
+            return Status(UseLargeFileSymbols ? FAllocate64(this, 0, offset, length) : FAllocate(this, 0, offset, length));
         }
 
         protected override bool ReleaseHandle() => CloseDescriptor((int)handle) == 0;
@@ -182,6 +184,12 @@ internal static class NativeMethods
     [DllImport("libc", EntryPoint = "__utimensat64", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true, SetLastError = true)]
     private static extern unsafe int UtimensAt64(int dir, [MarshalAs(UnmanagedType.LPUTF8Str)] string path, TimeSpec* times, int flags);
 
+    [DllImport("libc", EntryPoint = "__futimens_time64", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true, SetLastError = true)]
+    private static extern unsafe int MuslFutimens(FileHandle file, TimeSpec* times);
+
+    [DllImport("libc", EntryPoint = "__utimensat_time64", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true, SetLastError = true)]
+    private static extern unsafe int MuslUtimensAt(int dir, [MarshalAs(UnmanagedType.LPUTF8Str)] string path, TimeSpec* times, int flags);
+
     // Linux i386 and ARM EABI both assign 412 to utimensat_time64.
     private const int SysUtimensAtTime64 = 412;
     private static volatile bool missingTime64Setters;
@@ -204,6 +212,11 @@ internal static class NativeMethods
         if (IntPtr.Size == 8)
         {
             return Status(file is null ? UtimensAt(AtFdcwd, path, times, 0) : Futimens(file, times));
+        }
+
+        if (LinuxLibc.IsMusl)
+        {
+            return Status(file is null ? MuslUtimensAt(AtFdcwd, path, times, 0) : MuslFutimens(file, times));
         }
 
         // These are glibc's _TIME_BITS=64 entry points on i386 and ARM32.

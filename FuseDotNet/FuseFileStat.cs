@@ -24,8 +24,14 @@ public struct FuseFileStat
         }
         else if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux) && RuntimeInformation.ProcessArchitecture == Architecture.X86)
         {
-            UsesTime32 = Linux32Time64FileStat.DetectTime32();
-            if (UsesTime32)
+            var layout = Linux32Time64FileStat.DetectLayout();
+            UsesTime32 = layout == Linux32Time64FileStat.Layout.Time32;
+            if (layout == Linux32Time64FileStat.Layout.MuslTime64)
+            {
+                pMarshalToNative = (nint pNative, in FuseFileStat stat) => ((Linux32Time64FileStat.MuslX86*)pNative)->Initialize(stat);
+                NativeStructSize = sizeof(Linux32Time64FileStat.MuslX86);
+            }
+            else if (UsesTime32)
             {
                 pMarshalToNative = (nint pNative, in FuseFileStat stat) => ((LinuxX86FileStat*)pNative)->Initialize(stat);
                 NativeStructSize = sizeof(LinuxX86FileStat);
@@ -38,8 +44,14 @@ public struct FuseFileStat
         }
         else if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux) && RuntimeInformation.ProcessArchitecture == Architecture.Arm)
         {
-            UsesTime32 = Linux32Time64FileStat.DetectTime32();
-            if (UsesTime32)
+            var layout = Linux32Time64FileStat.DetectLayout();
+            UsesTime32 = layout == Linux32Time64FileStat.Layout.Time32;
+            if (layout == Linux32Time64FileStat.Layout.MuslTime64)
+            {
+                pMarshalToNative = (nint pNative, in FuseFileStat stat) => ((Linux32Time64FileStat.MuslArm*)pNative)->Initialize(stat);
+                NativeStructSize = sizeof(Linux32Time64FileStat.MuslArm);
+            }
+            else if (UsesTime32)
             {
                 pMarshalToNative = (nint pNative, in FuseFileStat stat) => ((LinuxArm32FileStat*)pNative)->Initialize(stat);
                 NativeStructSize = sizeof(LinuxArm32FileStat);
@@ -277,22 +289,24 @@ public struct LinuxX86FileStat
 {
     public void Initialize(in FuseFileStat stat)
     {
-        checked
-        {
-            st_dev = stat.st_dev;
-            st_ino = stat.st_ino;
-            st_nlink = (int)stat.st_nlink;
-            st_mode = stat.st_mode;
-            st_uid = stat.st_uid;
-            st_gid = stat.st_gid;
-            st_rdev = stat.st_rdev;
-            st_atim = stat.st_atim;
-            st_mtim = stat.st_mtim;
-            st_ctim = stat.st_ctim;
-            st_size = stat.st_size;
-            st_blocks = stat.st_blocks;
-            st_blksize = stat.st_blksize;
-        }
+        InitializeFields(stat);
+        st_atim = stat.st_atim;
+        st_mtim = stat.st_mtim;
+        st_ctim = stat.st_ctim;
+    }
+
+    internal void InitializeFields(in FuseFileStat stat)
+    {
+        st_dev = stat.st_dev;
+        st_ino = stat.st_ino;
+        st_nlink = checked((int)stat.st_nlink);
+        st_mode = stat.st_mode;
+        st_uid = stat.st_uid;
+        st_gid = stat.st_gid;
+        st_rdev = stat.st_rdev;
+        st_size = stat.st_size;
+        st_blocks = stat.st_blocks;
+        st_blksize = stat.st_blksize;
     }
 
     public override readonly string ToString() => $"{{ st_ino = {st_ino}, st_mode = [{st_mode}], st_size = {st_size} }}";
@@ -362,22 +376,24 @@ public struct LinuxArm32FileStat
 {
     public void Initialize(in FuseFileStat stat)
     {
-        checked
-        {
-            st_dev = stat.st_dev;
-            st_ino = stat.st_ino;
-            st_nlink = (int)stat.st_nlink;
-            st_mode = stat.st_mode;
-            st_uid = stat.st_uid;
-            st_gid = stat.st_gid;
-            st_rdev = stat.st_rdev;
-            st_atim = stat.st_atim;
-            st_mtim = stat.st_mtim;
-            st_ctim = stat.st_ctim;
-            st_size = stat.st_size;
-            st_blocks = stat.st_blocks;
-            st_blksize = stat.st_blksize;
-        }
+        InitializeFields(stat);
+        st_atim = stat.st_atim;
+        st_mtim = stat.st_mtim;
+        st_ctim = stat.st_ctim;
+    }
+
+    internal void InitializeFields(in FuseFileStat stat)
+    {
+        st_dev = stat.st_dev;
+        st_ino = stat.st_ino;
+        st_nlink = checked((int)stat.st_nlink);
+        st_mode = stat.st_mode;
+        st_uid = stat.st_uid;
+        st_gid = stat.st_gid;
+        st_rdev = stat.st_rdev;
+        st_size = stat.st_size;
+        st_blocks = stat.st_blocks;
+        st_blksize = stat.st_blksize;
     }
 
     public override readonly string ToString() => $"{{ st_ino = {st_ino}, st_mode = [{st_mode}], st_size = {st_size} }}";

@@ -138,8 +138,16 @@ and preserve that attribute. `IsPseudoNow` requests the current time.
 
 Use `FuseFileStat` for file attributes. On Linux i386 and ARM32 the wrapper
 detects the time layout of the loaded libfuse once and marshals both `stat`
-and `utimens` accordingly. On i386 the time32 layout is 96 bytes and the
-time64 layout is 108 bytes. On ARM32 these sizes are 104 and 112 bytes.
+and `utimens` accordingly. Here are the native `stat` sizes in bytes.
+
+| Process | glibc time32 | glibc time64 | musl 1.2 time64 |
+| --- | ---: | ---: | ---: |
+| i386 | 96 | 108 | 144 |
+| ARM32 | 104 | 112 | 152 |
+
+Musl retains the legacy inode offset and appends the three 64-bit timestamps.
+Use `FuseFileStat.NativeStructSize` when allocating a single native buffer.
+
 File sizes and block counts retain all 64 bits with either layout.
 On the older 32-bit time ABI, returning an out-of-range file timestamp from
 `GetAttr` reports `EOVERFLOW`.
@@ -152,7 +160,7 @@ from an intentional request for the earlier date. This limitation also applies
 when the backing filesystem supports 64-bit time.
 
 For code working directly with native buffers, `TimeSpec` is now 16 bytes.
-The older i386 and ARM32 layouts use eight-byte timestamps. The timestamp
+The time32 layouts use eight-byte timestamps. The timestamp
 fields of `LinuxX86FileStat` and `LinuxArm32FileStat` became properties so
 they can convert between these representations. Replace any references to
 those fields passed by ref with an explicit read and assignment.
@@ -179,9 +187,13 @@ an unsupported option or operation mode. Reserve `NotImplementedException` or
 `ENOSYS` for a missing operation. On Linux, [returning `ENOSYS` from `Open`](https://github.com/libfuse/libfuse/blob/fuse-3.18.2/include/fuse.h#L455-L459)
 can make the kernel accept the open and skip future calls on that mount.
 
-Use matching headers
-and libraries for native tests. Distributions that change the ABI without changing
+Use matching headers and libraries for native tests. Distributions that change the ABI without changing
 the reported package version need independent verification.
+
+When checking open flags, use `PosixOpenFlags.AccessModes`. On musl the native
+`O_ACCMODE` mask includes `O_SEARCH` (`O_PATH`). A hard-link callback now receives
+the requested destination in `Link`'s second argument. Remove any workarounds
+for receiving the source twice.
 
 ## Main procedure and errors
 

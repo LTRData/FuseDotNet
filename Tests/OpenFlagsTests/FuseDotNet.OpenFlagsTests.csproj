@@ -7,6 +7,7 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../FuseDotNet/Native/LinuxLibc.cs" Link="Native/LinuxLibc.cs" />
     <ProjectReference Include="../../FuseDotNet/FuseDotNet.csproj" />
     <Compile Include="../../MirrorFs/MirrorFsOperations.cs" Link="MirrorFsOperations.cs" />
     <Compile Include="../../MirrorFs/NativeMethods.cs" Link="NativeMethods.cs" />

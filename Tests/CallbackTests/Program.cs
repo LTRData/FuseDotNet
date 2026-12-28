@@ -40,6 +40,13 @@ internal static class Program
             Equal(expectedBits, timeBits.ToString(), "expected ARM32 time ABI");
         }
 
+        if (Environment.GetEnvironmentVariable("REQUIRE_MUSL_TIME64") == "1")
+        {
+            Equal(4, IntPtr.Size, "musl 32-bit process");
+            Equal(64, timeBits, "musl time64");
+            Equal((nuint)(RuntimeInformation.ProcessArchitecture == Architecture.X86 ? 144 : 152), Native.StatSize(), "musl stat with appended times");
+        }
+
         Equal(Native.StatSize(), (nuint)FuseFileStat.NativeStructSize, "native stat size");
         Equal(Native.StatVfsSize(), (nuint)FuseVfsStat.NativeStructSize, "native statvfs size");
         Equal(timeBits == 32, FuseFileStat.UsesTime32, "libfuse and shim time ABI");

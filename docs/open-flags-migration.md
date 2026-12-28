@@ -22,7 +22,7 @@ FreeBSD-only flags such as `SharedLock`, `ExclusiveLock`, `Execute`, `TtyInit`, 
 
 `CreateNew` represents O_EXCL and does not request creation by itself. `Append` does not affect this table. Consumers must implement append at write time; the helper no longer returns `FileMode.Append`, which would create files without O_CREAT and prevent read/write opens.
 
-MirrorFs owns each native descriptor in a safe handle. It uses `pread` and `pwrite` for positioned I/O and a single `write` on an `O_APPEND` descriptor for atomic append. This keeps ordinary writes visible to other handles before release. On 32-bit Linux the sample uses the large-file variants of open, positioned I/O, allocation and truncation.
+MirrorFs owns each native descriptor in a safe handle. It uses `pread` and `pwrite` for positioned I/O and a single `write` on an `O_APPEND` descriptor for atomic append. This keeps ordinary writes visible to other handles before release. On 32-bit glibc the sample uses the large-file variants of open, positioned I/O, allocation and truncation. On musl, the ordinary symbols already accept 64-bit offsets. In 3.0, `AccessModes` follows musl's `O_ACCMODE` mask, including `O_PATH`.
 
 With writeback caching enabled, the kernel supplies append offsets and can issue reads on originally write-only handles. MirrorFs opens those handles read/write and clears `O_APPEND` because [Linux also applies it to positioned writes](https://man7.org/linux/man-pages/man2/pread.2.html). Writeback caching requires excluding external changes to the backing files. The sample does not request that capability itself.
 
