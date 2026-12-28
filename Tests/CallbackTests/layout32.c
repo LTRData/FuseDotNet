@@ -16,6 +16,11 @@ _Static_assert(sizeof(struct fuse_file_info) == 32, "compact file info");
 #endif
 
 _Static_assert(sizeof(void *) == 4, "32-bit pointers");
+_Static_assert(sizeof(struct fuse_context) == 24, "context size");
+_Static_assert(offsetof(struct fuse_context, uid) == 4, "request uid");
+_Static_assert(offsetof(struct fuse_context, gid) == 8, "request gid");
+_Static_assert(offsetof(struct fuse_context, pid) == 12, "request pid");
+_Static_assert(offsetof(struct fuse_context, umask) == 20, "request umask");
 _Static_assert(sizeof(off_t) == 8, "truncate size");
 _Static_assert(offsetof(struct fuse_file_info, flags) == 0, "flags");
 _Static_assert(offsetof(struct fuse_file_info, fh) == HANDLE_OFFSET, "file handle");

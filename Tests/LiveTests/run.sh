@@ -95,7 +95,7 @@ cleanup() {
 }
 trap cleanup EXIT
 trap 'exit 1' INT TERM
-cc -Wall -Wextra -Werror Tests/LiveTests/client.c -o "$work/client"
+cc -Wall -Wextra -Werror -pthread Tests/LiveTests/client.c -o "$work/client"
 cd -P "$work"
 work=$PWD
 ulimit -c 0

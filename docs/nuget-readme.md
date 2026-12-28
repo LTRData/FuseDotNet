@@ -61,3 +61,17 @@ See [TempFs](https://github.com/LTRData/FuseDotNet/tree/master/TempFs) for a
 small example and [MirrorFs](https://github.com/LTRData/FuseDotNet/tree/master/MirrorFs)
 for operations on open files. MirrorFs can modify the backing directory. Use
 disposable data when trying it.
+
+## Request caller information in 3.0.1
+
+Use `Fuse.TryGetContext(out var caller)` on the callback thread before
+`await` or `Task.Run`. On success, the immutable `FuseContext` copy is safe to
+pass to other threads. It is independent of `FuseFileInfo.Context`. Outside a
+request, during initialization, destruction or delayed writeback, or without
+a native context, the method returns `false` and the default value.
+
+`Uid` and `Gid` omit supplementary groups. `Pid` is the Linux thread ID or
+FreeBSD process ID. IDs may be zero across namespaces. A successful lookup
+alone cannot establish authorization. `Umask` is zero when absent. On creation,
+the kernel normally applies the mask unless `FuseCapabilities.DontMask` was
+negotiated.

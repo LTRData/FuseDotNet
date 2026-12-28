@@ -20,12 +20,14 @@ internal sealed class LibFuse
     internal readonly nint PackageVersion;
     internal readonly MainFunc Main;
     internal readonly AddDirEntryFunc AddDirEntry;
+    internal readonly Func<nint> GetContext;
 
-    private LibFuse(nint packageVersion, MainFunc main, AddDirEntryFunc addDirEntry)
+    private LibFuse(nint packageVersion, MainFunc main, AddDirEntryFunc addDirEntry, Func<nint> getContext)
     {
         PackageVersion = packageVersion;
         Main = main;
         AddDirEntry = addDirEntry;
+        GetContext = getContext;
     }
 
     private static readonly object sync = new();
@@ -83,7 +85,7 @@ internal sealed class LibFuse
         private const string Library = "fuse3";
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        internal static unsafe LibFuse Bind() => new(PackageVersion(), Main, AddDirEntry);
+        internal static unsafe LibFuse Bind() => new(PackageVersion(), Main, AddDirEntry, GetContext);
 
         [DllImport(Library, EntryPoint = "fuse_pkgversion", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
         private static extern nint PackageVersion();
@@ -94,6 +96,9 @@ internal sealed class LibFuse
 
         [DllImport(Library, EntryPoint = "fuse_add_direntry", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
         private static extern unsafe nuint AddDirEntry(nint request, void* buffer, nuint size, byte* name, void* stat, long offset);
+
+        [DllImport(Library, EntryPoint = "fuse_get_context", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        private static extern nint GetContext();
     }
 
     private static class Linux4
@@ -101,7 +106,7 @@ internal sealed class LibFuse
         private const string Library = "libfuse3.so.4";
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        internal static unsafe LibFuse Bind() => new(PackageVersion(), Main, AddDirEntry);
+        internal static unsafe LibFuse Bind() => new(PackageVersion(), Main, AddDirEntry, GetContext);
 
         [DllImport(Library, EntryPoint = "fuse_pkgversion", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
         private static extern nint PackageVersion();
@@ -112,6 +117,9 @@ internal sealed class LibFuse
 
         [DllImport(Library, EntryPoint = "fuse_add_direntry", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
         private static extern unsafe nuint AddDirEntry(nint request, void* buffer, nuint size, byte* name, void* stat, long offset);
+
+        [DllImport(Library, EntryPoint = "fuse_get_context", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        private static extern nint GetContext();
     }
 
     private static class Linux3
@@ -119,7 +127,7 @@ internal sealed class LibFuse
         private const string Library = "libfuse3.so.3";
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        internal static unsafe LibFuse Bind() => new(PackageVersion(), Main, AddDirEntry);
+        internal static unsafe LibFuse Bind() => new(PackageVersion(), Main, AddDirEntry, GetContext);
 
         [DllImport(Library, EntryPoint = "fuse_pkgversion", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
         private static extern nint PackageVersion();
@@ -130,5 +138,8 @@ internal sealed class LibFuse
 
         [DllImport(Library, EntryPoint = "fuse_add_direntry", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
         private static extern unsafe nuint AddDirEntry(nint request, void* buffer, nuint size, byte* name, void* stat, long offset);
+
+        [DllImport(Library, EntryPoint = "fuse_get_context", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        private static extern nint GetContext();
     }
 }

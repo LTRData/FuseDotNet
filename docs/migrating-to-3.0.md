@@ -13,6 +13,13 @@ To have a coding agent migrate your filesystem, open your project and give the
 agent the [3.0 migration prompt](https://github.com/LTRData/FuseDotNet/blob/master/docs/agent-migration-prompt-3.0.md).
 It covers implementation, regression tests and live mount verification.
 
+**Using 3.0.1 or later?** No additional interface changes are required.
+Linux can load `libfuse3.so.4` or `libfuse3.so.3` if `fuse3` is unavailable.
+Review custom resolvers before removing them. If you read `fuse_get_context`
+directly, use `Fuse.TryGetContext(out var caller)` on the request thread
+before scheduling work. Check its return value and pass the snapshot to
+workers. See [caller information](https://github.com/LTRData/FuseDotNet#identifying-the-caller).
+
 ## API changes at a glance
 
 | Area | 2.x | 3.0 |

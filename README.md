@@ -80,6 +80,37 @@ See the [migration guide](docs/migrating-to-3.0.md) for updated signatures and e
 - Implement two overloads of `GetAttr`, `ChMod`, `ChOwn`, `Truncate` and `UTime`. The overload with `ref FuseFileInfo` runs when libfuse supplies file information. Use the handle when the original path may have changed.
 - `Fuse.CallMain` returns `FuseMainResult`. A failed `Mount` throws `FuseMountException` with that result. Libfuse writes detailed diagnostics to standard error.
 
+### Identifying the caller
+
+Starting with 3.0.1, call `Fuse.TryGetContext` inside a request callback.
+For example, a filesystem that needs caller information to create an entry
+can check for it in `Create` or `MkDir`.
+
+```csharp
+if (!Fuse.TryGetContext(out var caller))
+{
+    return PosixResult.EACCES;
+}
+
+var owner = caller.Uid;
+var group = caller.Gid;
+```
+
+Call on the callback thread before `await` or `Task.Run`. You can pass the
+immutable `FuseContext` copy to other threads. The method returns `false` and
+the default value outside a request, during initialization, destruction or
+delayed writeback, and when libfuse has no context. `FuseFileInfo.Context`
+remains separate per-handle state.
+
+- `Uid` and `Gid` identify the caller. Supplementary groups are omitted.
+  Namespace boundaries can leave IDs unavailable and reported as zero.
+  A successful lookup alone cannot establish authorization.
+- `Pid` identifies the requesting thread on Linux and the process on FreeBSD.
+  IDs can be reused. Applications decide whether to look up a program name.
+- `Umask` is the creation mask when supplied, otherwise zero. The kernel
+  normally applies it before calling the filesystem. Check whether
+  `FuseCapabilities.DontMask` was negotiated before applying a mask yourself.
+
 ## Service lifecycle and unmounting
 
 [FuseService](https://github.com/LTRData/FuseDotNet/blob/master/FuseDotNet/FuseService.cs) hosts an operations instance on a long-running task. Pass foreground arguments with the mount point last.

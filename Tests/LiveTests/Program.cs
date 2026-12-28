@@ -59,6 +59,11 @@ if (Environment.GetEnvironmentVariable("ARM32_TIME_BITS") is { } timeBits)
 
 using var operations = new DirectIoMirror(args[0], args[2] == "allow");
 operations.Mount(["live-test", "-f", "-s", args[1]]);
+if (operations.HadLifecycleContext || Fuse.TryGetContext(out _))
+{
+    throw new InvalidOperationException("Request context leaked outside a filesystem request.");
+}
+
 return 0;
 
 #if NETCOREAPP
@@ -67,8 +72,11 @@ return 0;
 #endif
 internal sealed class DirectIoMirror(string root, bool allowMmap) : MirrorFsOperations(root), IFuseOperations
 {
+    public bool HadLifecycleContext { get; private set; }
+
     public new void Init(ref FuseConnInfo info, ref FuseConfig config)
     {
+        HadLifecycleContext |= Fuse.TryGetContext(out _);
         base.Init(ref info, ref config);
         if (!RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
         {
@@ -84,6 +92,25 @@ internal sealed class DirectIoMirror(string root, bool allowMmap) : MirrorFsOper
         }
 
         Console.WriteLine($"DirectIoAllowMmap capable={info.capable.HasFlag(capability)} requested={info.want.HasFlag(capability)}");
+    }
+
+    public new void Dispose()
+    {
+        HadLifecycleContext |= Fuse.TryGetContext(out _);
+        base.Dispose();
+    }
+
+    public new PosixResult MkDir(ReadOnlyNativeMemory<byte> path, PosixFileMode mode)
+    {
+        if (!Fuse.TryGetContext(out var caller))
+        {
+            return PosixResult.EIO;
+        }
+
+        var directory = Directory.CreateDirectory(GetPath(path));
+        File.WriteAllText(Path.Join(directory.FullName, "context"),
+            $"{caller.Uid} {caller.Gid} {caller.Pid} {caller.Umask}");
+        return PosixResult.Success;
     }
 
     public new PosixResult Open(ReadOnlyNativeMemory<byte> path, ref FuseFileInfo info)

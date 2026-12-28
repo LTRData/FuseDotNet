@@ -57,6 +57,21 @@ public static class Fuse
     }
 
     /// <summary>
+    /// Copies the calling user's credentials and creation mask for the current filesystem request.
+    /// </summary>
+    /// <param name="context">A snapshot that can be used after the callback, or the default value on failure.</param>
+    /// <returns>
+    /// <see langword="false"/> outside a request on this thread, during initialization, destruction or
+    /// delayed writeback, or if libfuse supplies no context.
+    /// </returns>
+    /// <remarks>
+    /// Call on the callback thread before awaiting or scheduling work. Successful lookup does not
+    /// guarantee that all IDs are available, for example across PID or user namespaces.
+    /// </remarks>
+    public static bool TryGetContext(out FuseContext context)
+        => RequestScope.TryGetContext(out context);
+
+    /// <summary>
     /// Call %Fuse without file system operations. Useful for example to list available command line
     /// switches, version etc.
     /// </summary>
@@ -99,7 +114,7 @@ public static class Fuse
     {
         logger ??= new NullLogger();
 
-        var fuseOperationProxy = new FuseOperationProxy(operations, logger);
+        var fuseOperationProxy = new FuseOperationProxy(operations, logger, LibFuse.Instance.GetContext);
 
         var fuseOperations = new FuseOperations
         {

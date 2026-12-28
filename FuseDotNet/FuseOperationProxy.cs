@@ -21,6 +21,7 @@ namespace FuseDotNet;
 /// <param name="operations">
 /// A <see cref="IFuseOperations"/> that contains the custom implementation of the driver.
 /// </param>
+/// <param name="getContext">Reads the calling thread's context from the library running this mount.</param>
 /// <param name="logger">
 /// A <see cref="ILogger"/> that handle all logging.
 /// </param>
@@ -28,7 +29,7 @@ namespace FuseDotNet;
 [SupportedOSPlatform("linux")]
 [SupportedOSPlatform("freebsd")]
 #endif
-internal sealed class FuseOperationProxy(IFuseOperations operations, ILogger logger)
+internal sealed class FuseOperationProxy(IFuseOperations operations, ILogger logger, Func<nint>? getContext)
 {
     private readonly IFuseOperations operations = operations;
 
@@ -38,6 +39,7 @@ internal sealed class FuseOperationProxy(IFuseOperations operations, ILogger log
     {
         try
         {
+            using var request = new RequestScope(getContext);
             var result = operations.ReadLink(FuseHelper.SpanFromIntPtr(path), new(target, (int)size));
             return -result;
         }
@@ -52,6 +54,7 @@ internal sealed class FuseOperationProxy(IFuseOperations operations, ILogger log
     {
         try
         {
+            using var request = new RequestScope(getContext);
             var result = operations.Link(from: FuseHelper.SpanFromIntPtr(path), to: FuseHelper.SpanFromIntPtr(target));
             return -result;
         }
@@ -66,6 +69,7 @@ internal sealed class FuseOperationProxy(IFuseOperations operations, ILogger log
     {
         try
         {
+            using var request = new RequestScope(getContext);
             var result = operations.MkDir(FuseHelper.SpanFromIntPtr(path), mode);
             return -result;
         }
@@ -80,6 +84,7 @@ internal sealed class FuseOperationProxy(IFuseOperations operations, ILogger log
     {
         try
         {
+            using var request = new RequestScope(getContext);
             FuseFileInfo scratch;
             using var info = new FileInfoView(fileInfo, &scratch);
             var name = FuseHelper.SpanFromIntPtr(path);
@@ -99,6 +104,7 @@ internal sealed class FuseOperationProxy(IFuseOperations operations, ILogger log
     {
         try
         {
+            using var request = new RequestScope(getContext);
             FuseFileInfo scratch;
             using var info = new FileInfoView(fileInfo, &scratch);
             var name = FuseHelper.SpanFromIntPtr(path);
@@ -118,6 +124,7 @@ internal sealed class FuseOperationProxy(IFuseOperations operations, ILogger log
     {
         try
         {
+            using var request = new RequestScope(getContext);
             FuseFileInfo scratch;
             using var info = new FileInfoView(fileInfo, &scratch);
             var result = operations.Flush(FuseHelper.SpanFromIntPtr(path), ref info.Required);
@@ -136,6 +143,9 @@ internal sealed class FuseOperationProxy(IFuseOperations operations, ILogger log
         {
             FuseFileInfo scratch;
             using var info = new FileInfoView(fileInfo, &scratch);
+            // libfuse cannot identify the original caller for a delayed page-cache write.
+            var writePage = (info.Required.RawOptions & (uint)FuseFileInfoOptions.write_page) != 0;
+            using var request = new RequestScope(writePage ? null : getContext);
             var result = operations.Write(FuseHelper.SpanFromIntPtr(path), new(buffer, (int)size), position, out var writtenLength, ref info.Required);
             if (result == PosixResult.Success)
             {
@@ -155,6 +165,7 @@ internal sealed class FuseOperationProxy(IFuseOperations operations, ILogger log
     {
         try
         {
+            using var request = new RequestScope(getContext);
             var result = operations.Unlink(FuseHelper.SpanFromIntPtr(path));
             return -result;
         }
@@ -169,6 +180,7 @@ internal sealed class FuseOperationProxy(IFuseOperations operations, ILogger log
     {
         try
         {
+            using var request = new RequestScope(getContext);
             FuseFileInfo scratch;
             using var info = new FileInfoView(fileInfo, &scratch);
             var result = operations.IoCtl(FuseHelper.SpanFromIntPtr(path), cmd, arg, ref info.Required, flags, data);
@@ -185,6 +197,7 @@ internal sealed class FuseOperationProxy(IFuseOperations operations, ILogger log
     {
         try
         {
+            using var request = new RequestScope(getContext);
             FuseFileInfo scratch;
             using var info = new FileInfoView(fileInfo, &scratch);
             TimeSpec atime;
@@ -219,6 +232,7 @@ internal sealed class FuseOperationProxy(IFuseOperations operations, ILogger log
     {
         try
         {
+            using var request = new RequestScope(getContext);
             FuseFileInfo scratch;
             using var info = new FileInfoView(fileInfo, &scratch);
             var result = operations.Create(FuseHelper.SpanFromIntPtr(path), mode, ref info.Required);
@@ -235,6 +249,7 @@ internal sealed class FuseOperationProxy(IFuseOperations operations, ILogger log
     {
         try
         {
+            using var request = new RequestScope(getContext);
             var result = operations.SymLink(FuseHelper.SpanFromIntPtr(path), FuseHelper.SpanFromIntPtr(target));
             return -result;
         }
@@ -249,6 +264,7 @@ internal sealed class FuseOperationProxy(IFuseOperations operations, ILogger log
     {
         try
         {
+            using var request = new RequestScope(getContext);
             if (flags is not (FuseRenameFlags.None or FuseRenameFlags.NoReplace or FuseRenameFlags.Exchange))
             {
                 return -PosixResult.EINVAL;
@@ -267,6 +283,7 @@ internal sealed class FuseOperationProxy(IFuseOperations operations, ILogger log
     {
         try
         {
+            using var request = new RequestScope(getContext);
             var result = operations.RmDir(FuseHelper.SpanFromIntPtr(path));
             return -result;
         }
@@ -281,6 +298,7 @@ internal sealed class FuseOperationProxy(IFuseOperations operations, ILogger log
     {
         try
         {
+            using var request = new RequestScope(getContext);
             FuseFileInfo scratch;
             using var info = new FileInfoView(fileInfo, &scratch);
             var name = FuseHelper.SpanFromIntPtr(path);
@@ -300,6 +318,7 @@ internal sealed class FuseOperationProxy(IFuseOperations operations, ILogger log
     {
         try
         {
+            using var request = new RequestScope(getContext);
             FuseFileInfo scratch;
             using var info = new FileInfoView(fileInfo, &scratch);
             var result = operations.Open(FuseHelper.SpanFromIntPtr(path), ref info.Required);
@@ -316,6 +335,7 @@ internal sealed class FuseOperationProxy(IFuseOperations operations, ILogger log
     {
         try
         {
+            using var request = new RequestScope(getContext);
             FuseFileInfo scratch;
             using var info = new FileInfoView(fileInfo, &scratch);
             var result = operations.OpenDir(FuseHelper.SpanFromIntPtr(path), ref info.Required);
@@ -332,6 +352,7 @@ internal sealed class FuseOperationProxy(IFuseOperations operations, ILogger log
     {
         try
         {
+            using var request = new RequestScope(getContext);
             FuseFileInfo scratch;
             using var info = new FileInfoView(fileInfo, &scratch);
             var result = operations.FSync(FuseHelper.SpanFromIntPtr(path), datasync != 0, ref info.Required);
@@ -348,6 +369,7 @@ internal sealed class FuseOperationProxy(IFuseOperations operations, ILogger log
     {
         try
         {
+            using var request = new RequestScope(getContext);
             FuseFileInfo scratch;
             using var info = new FileInfoView(fileInfo, &scratch);
             var result = operations.Release(FuseHelper.SpanFromIntPtr(path), ref info.Required);
@@ -364,6 +386,7 @@ internal sealed class FuseOperationProxy(IFuseOperations operations, ILogger log
     {
         try
         {
+            using var request = new RequestScope(getContext);
             FuseFileInfo scratch;
             using var info = new FileInfoView(fileInfo, &scratch);
             var result = operations.ReleaseDir(FuseHelper.SpanFromIntPtr(path), ref info.Required);
@@ -380,6 +403,7 @@ internal sealed class FuseOperationProxy(IFuseOperations operations, ILogger log
     {
         try
         {
+            using var request = new RequestScope(null);
             if (config == 0)
             {
                 throw new ArgumentException("Missing FUSE configuration", nameof(config));
@@ -399,6 +423,7 @@ internal sealed class FuseOperationProxy(IFuseOperations operations, ILogger log
     {
         try
         {
+            using var request = new RequestScope(getContext);
             var result = operations.Access(FuseHelper.SpanFromIntPtr(path), mask);
             return -result;
         }
@@ -413,6 +438,7 @@ internal sealed class FuseOperationProxy(IFuseOperations operations, ILogger log
     {
         try
         {
+            using var request = new RequestScope(getContext);
             FuseFileInfo scratch;
             using var info = new FileInfoView(fileInfo, &scratch);
             var result = operations.FAllocate(FuseHelper.SpanFromIntPtr(path), mode, offset, length, ref info.Required);
@@ -429,6 +455,7 @@ internal sealed class FuseOperationProxy(IFuseOperations operations, ILogger log
     {
         try
         {
+            using var request = new RequestScope(null);
             operations.Dispose();
         }
         catch (Exception ex)
@@ -441,6 +468,7 @@ internal sealed class FuseOperationProxy(IFuseOperations operations, ILogger log
     {
         try
         {
+            using var request = new RequestScope(getContext);
             FuseFileInfo scratch;
             using var info = new FileInfoView(fileInfo, &scratch);
             var result = operations.FSyncDir(FuseHelper.SpanFromIntPtr(path), datasync != 0, ref info.Required);
@@ -457,6 +485,7 @@ internal sealed class FuseOperationProxy(IFuseOperations operations, ILogger log
     {
         try
         {
+            using var request = new RequestScope(getContext);
             var result = operations.StatFs(FuseHelper.SpanFromIntPtr(path), out var statvfs);
             statvfs.MarshalToNative(statptr);
             return -result;
@@ -472,6 +501,7 @@ internal sealed class FuseOperationProxy(IFuseOperations operations, ILogger log
     {
         try
         {
+            using var request = new RequestScope(getContext);
             FuseFileInfo scratch;
             using var info = new FileInfoView(fileInfo, &scratch);
             var name = FuseHelper.SpanFromIntPtr(path);
@@ -496,6 +526,7 @@ internal sealed class FuseOperationProxy(IFuseOperations operations, ILogger log
     {
         try
         {
+            using var request = new RequestScope(getContext);
             FuseFileInfo scratch;
             using var info = new FileInfoView(fileInfo, &scratch);
             var pathPtr = FuseHelper.SpanFromIntPtr(path);
@@ -578,6 +609,7 @@ internal sealed class FuseOperationProxy(IFuseOperations operations, ILogger log
     {
         try
         {
+            using var request = new RequestScope(getContext);
             FuseFileInfo scratch;
             using var info = new FileInfoView(fileInfo, &scratch);
             var result = operations.Read(FuseHelper.SpanFromIntPtr(path), new(buffer, (int)size), position, out var readLength, ref info.Required);

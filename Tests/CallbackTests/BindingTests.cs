@@ -12,6 +12,7 @@ internal static partial class Program
 #if NETCOREAPP
         if (mode == "missing")
         {
+            Equal(false, Fuse.TryGetContext(out _), "outside a callback without libfuse");
             try
             {
                 _ = Fuse.CallMain(["test", "--version"]);

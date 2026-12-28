@@ -2,11 +2,27 @@
 #include <fuse.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
 
 size_t stat_size(void) { return sizeof(struct stat); }
 size_t statvfs_size(void) { return sizeof(struct statvfs); }
+
+size_t context_size(void) { return sizeof(struct fuse_context); }
+
+// Model libfuse's reusable, thread-local buffer. Poison padding so a four-byte
+// read of FreeBSD's two-byte mode_t would change the result.
+const struct fuse_context *test_context(int pid)
+{
+    static _Thread_local struct fuse_context context;
+    memset(&context, 0xA5, sizeof(context));
+    context.uid = pid == 0 ? 0 : 0xF1234567u;
+    context.gid = pid == 0 ? 0 : 0x87654321u;
+    context.pid = pid;
+    context.umask = (mode_t)0x12340017u;
+    return &context;
+}
 
 int invoke_statfs(int (*callback)(const char *, struct statvfs *))
 {
