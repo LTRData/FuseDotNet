@@ -142,4 +142,20 @@ mono Debug/mono/MirrorFs/MirrorFs.dll /path/to/source -f -s /path/to/mountpoint
 
 ## Packages
 
-Release library builds normally generate the LTRData.FuseDotNet NuGet package; shared properties define output paths (including `LocalNuGetPath` when configured). The build above disables package generation for verification. See [publish-nuget.yml](.github/workflows/publish-nuget.yml) for authorized release automation. Local development does not require publishing credentials.
+Release builds of the library normally generate a NuGet package. The build at
+the top of this page disables packaging. To check a package locally, run the
+following from the repository root with the .NET 11 SDK and PowerShell 7.
+
+```sh
+export LocalNuGetPath="$(mktemp -d /var/tmp/fusedotnet-packages.XXXXXXXX)"
+dotnet build FuseDotNet/FuseDotNet.csproj -c Release -m:1
+pwsh -NoProfile -File .github/scripts/Test-NuGetPackage.ps1 "$LocalNuGetPath"/*.nupkg
+```
+
+The [library project](FuseDotNet/FuseDotNet.csproj) packages
+[`docs/nuget-readme.md`](docs/nuget-readme.md) as `README.md` and includes
+[`docs/migrating-to-3.0.md`](docs/migrating-to-3.0.md) at the same path inside
+the archive. The [packaging workflow](.github/workflows/publish-nuget.yml)
+compares both files with their sources and checks the README selection,
+description, breaking-change notice and migration link before uploading the
+artifacts. Pull requests run these checks without publishing credentials.

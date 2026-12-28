@@ -15,3 +15,15 @@ For callback changes, identify the native FUSE API/version, OS/architecture, own
 Check authoritative specifications where applicable, identify relevant sections and distinguish known behavior from assumptions. State the actual build/test commands, results, platforms and limitations; do not describe unrun tests as passed. Disclose the origin and license of reused code and fixtures. Follow [LICENSE.txt](LICENSE.txt) and retain applicable notices.
 
 Maintainers decide acceptance, merging and release/publishing changes; a passing CI run does not by itself establish correctness.
+
+## Compatibility and package documentation
+
+Describe source, binary and behavioral compatibility separately. For a breaking
+change, show the previous signature, the replacement and what an implementation
+must do differently. Include a regression check that exercises the change.
+
+Keep the [consumer README](docs/nuget-readme.md), [migration guide](docs/migrating-to-3.0.md)
+and release notes in [the library project](FuseDotNet/FuseDotNet.csproj) consistent.
+Use absolute links to external resources in packaged Markdown and include enough
+detail to migrate offline. Keep contributor and publishing instructions in the
+repository. Follow the [package checks](BUILD.md#packages) before submitting packaging changes.
