@@ -143,6 +143,11 @@ int main(int argc, char **argv)
     assert(pthread_create(&worker, NULL, check_context, NULL) == 0);
     assert(pthread_join(worker, NULL) == 0);
 #ifdef __linux__
+    // Exercise RELEASEDIR as well as RELEASE of the open file unlinked below.
+    int directory = open("mount", O_RDONLY | O_DIRECTORY);
+    assert(directory >= 0);
+    assert(close(directory) == 0);
+
     // ENOSYS would make Linux report success and suppress future open calls.
     assert(open("mount/unsupported", O_RDONLY) == -1 && errno == EOPNOTSUPP);
 #endif

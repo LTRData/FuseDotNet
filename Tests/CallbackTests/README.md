@@ -18,7 +18,9 @@ The native shim calls the actual managed delegates using FUSE 3 signatures and o
 The context checks use a reusable native `struct fuse_context` with nonzero
 padding. They verify the snapshot, platform-specific `mode_t` width, thread
 isolation, nested scopes, exceptions, null contexts, lifecycle calls and
-writeback. The [live tests](../LiveTests/README.md) check real client IDs.
+writeback. All-zero IDs must fail even with a nonzero mask. A single nonzero
+ID suffices, including a root request with a PID. The
+[live tests](../LiveTests/README.md) check real client IDs and cleanup.
 
 The suite compares the managed buffer sizes with native `sizeof(struct stat)` and `sizeof(struct statvfs)` before invoking callbacks. Native code also checks the returned file size and filesystem statistics, including a block count larger than 32 bits. See the [Mono instructions](../../BUILD.md#mono-library-checks) to test a 32-bit process on a 64-bit OS.
 

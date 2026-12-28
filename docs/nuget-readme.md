@@ -67,8 +67,13 @@ disposable data when trying it.
 Use `Fuse.TryGetContext(out var caller)` on the callback thread before
 `await` or `Task.Run`. On success, the immutable `FuseContext` copy is safe to
 pass to other threads. It is independent of `FuseFileInfo.Context`. Outside a
-request, during initialization, destruction or delayed writeback, or without
-a native context, the method returns `false` and the default value.
+request, during initialization, destruction or delayed writeback, without a
+native context, or when all three IDs are zero, the method returns `false`
+and the default value. Root with a nonzero `Pid` still succeeds.
+
+Linux omits credentials during `Release` and `ReleaseDir`. Libfuse can also
+issue `Unlink` without a caller during hidden-file cleanup. Release resources
+even when caller lookup fails.
 
 `Uid` and `Gid` omit supplementary groups. `Pid` is the Linux thread ID or
 FreeBSD process ID. IDs may be zero across namespaces. A successful lookup

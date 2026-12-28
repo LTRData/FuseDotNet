@@ -3,8 +3,8 @@ namespace FuseDotNet;
 /// <summary>A copy of the caller information for one FUSE request.</summary>
 /// <remarks>
 /// Obtained with <see cref="Fuse.TryGetContext"/>. This is independent of the per-handle
-/// state stored in <see cref="FuseFileInfo.Context"/>. The kernel can report zero IDs
-/// across namespace boundaries.
+/// state stored in <see cref="FuseFileInfo.Context"/>. Individual IDs can be zero across
+/// namespace boundaries. If all three IDs are zero, lookup fails regardless of the creation mask.
 /// </remarks>
 public readonly struct FuseContext
 {

@@ -13,12 +13,12 @@ size_t context_size(void) { return sizeof(struct fuse_context); }
 
 // Model libfuse's reusable, thread-local buffer. Poison padding so a four-byte
 // read of FreeBSD's two-byte mode_t would change the result.
-const struct fuse_context *test_context(int pid)
+const struct fuse_context *test_context(int pid, uint32_t uid, uint32_t gid)
 {
     static _Thread_local struct fuse_context context;
     memset(&context, 0xA5, sizeof(context));
-    context.uid = pid == 0 ? 0 : 0xF1234567u;
-    context.gid = pid == 0 ? 0 : 0x87654321u;
+    context.uid = uid;
+    context.gid = gid;
     context.pid = pid;
     context.umask = (mode_t)0x12340017u;
     return &context;

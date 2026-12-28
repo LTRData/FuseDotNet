@@ -68,12 +68,31 @@ internal static partial class Program
             Equal(789, restored.Pid, "restored caller");
         }
 
-        using (var zero = new RequestScope(() => Native.TestContext(0)))
+        // A non-null buffer and even a nonzero mask do not establish caller identity.
+        using (var unavailable = new RequestScope(() => Native.TestContext(0, 0, 0)))
         {
-            Equal(true, Fuse.TryGetContext(out var caller), "zero IDs are not a missing pointer");
-            Equal(0u, caller.Uid, "zero user ID");
-            Equal(0u, caller.Gid, "zero group ID");
-            Equal(0, caller.Pid, "zero caller ID");
+            Equal(false, Fuse.TryGetContext(out snapshot), "missing caller IDs");
+            Equal(default, snapshot, "missing IDs clear all fields including umask");
+        }
+
+        using (var user = new RequestScope(() => Native.TestContext(0, 42, 0)))
+        {
+            Equal(true, Fuse.TryGetContext(out var caller), "uid alone is available");
+            Equal(42u, caller.Uid, "preserve uid without pid");
+        }
+
+        using (var group = new RequestScope(() => Native.TestContext(0, 0, 42)))
+        {
+            Equal(true, Fuse.TryGetContext(out var caller), "gid alone is available");
+            Equal(42u, caller.Gid, "preserve gid without pid");
+        }
+
+        using (var root = new RequestScope(() => Native.TestContext(123, 0, 0)))
+        {
+            Equal(true, Fuse.TryGetContext(out var caller), "root with a real pid");
+            Equal(0u, caller.Uid, "root user ID");
+            Equal(0u, caller.Gid, "root group ID");
+            Equal(123, caller.Pid, "root caller ID");
 
             var before = GC.GetAllocatedBytesForCurrentThread();
             for (var i = 0; i < 1000; i++)

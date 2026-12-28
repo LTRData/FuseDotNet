@@ -155,6 +155,18 @@ for mode in $modes; do
     pid=
     # Release can run after close returns. Check after both handles are gone.
     if [ "$ran_client" = 1 ]; then
+        if [ "$mode" != freebsd ]; then
+            # Linux omits credentials on release. libfuse also uses this
+            # context to unlink the hidden file after its final close.
+            for operation in ReleaseDir "Hidden Release" "Hidden Unlink"; do
+                if ! grep -Fxq "$operation caller=False" server.log; then
+                    cat server.log
+                    echo "FAIL: expected $operation without caller credentials" >&2
+                    exit 1
+                fi
+            done
+            echo "PASS: no caller for ReleaseDir, Release and hidden-file cleanup"
+        fi
         printf seedWZ | cmp - backing/mixed
         echo "PASS: positioned write and append through separate handles survived release"
     fi

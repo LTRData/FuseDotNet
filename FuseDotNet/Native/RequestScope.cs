@@ -24,7 +24,9 @@ internal readonly ref struct RequestScope
     internal static unsafe bool TryGetContext(out FuseContext context)
     {
         var native = (NativeContext*)(current?.Invoke() ?? 0);
-        if (native == null)
+        // Linux omits credentials on release. libfuse can reuse that context to
+        // remove an open-but-unlinked file. A root request can still have a PID.
+        if (native == null || (native->Uid == 0 && native->Gid == 0 && native->Pid == 0))
         {
             context = default;
             return false;

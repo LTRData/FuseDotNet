@@ -113,6 +113,33 @@ internal sealed class DirectIoMirror(string root, bool allowMmap) : MirrorFsOper
         return PosixResult.Success;
     }
 
+    // Release can finish after close returns. The script checks the log after unmount.
+    public new PosixResult Release(ReadOnlyNativeMemory<byte> path, ref FuseFileInfo info)
+    {
+        if (path.Span.StartsWith("/.fuse_hidden"u8))
+        {
+            Console.WriteLine($"Hidden Release caller={Fuse.TryGetContext(out _)}");
+        }
+
+        return base.Release(path, ref info);
+    }
+
+    public new PosixResult ReleaseDir(ReadOnlyNativeMemory<byte> path, ref FuseFileInfo info)
+    {
+        Console.WriteLine($"ReleaseDir caller={Fuse.TryGetContext(out _)}");
+        return base.ReleaseDir(path, ref info);
+    }
+
+    public new PosixResult Unlink(ReadOnlyNativeMemory<byte> path)
+    {
+        if (path.Span.StartsWith("/.fuse_hidden"u8))
+        {
+            Console.WriteLine($"Hidden Unlink caller={Fuse.TryGetContext(out _)}");
+        }
+
+        return base.Unlink(path);
+    }
+
     public new PosixResult Open(ReadOnlyNativeMemory<byte> path, ref FuseFileInfo info)
     {
         if (path.Span.SequenceEqual("/unsupported"u8))

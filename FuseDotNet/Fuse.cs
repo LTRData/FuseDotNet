@@ -62,11 +62,12 @@ public static class Fuse
     /// <param name="context">A snapshot that can be used after the callback, or the default value on failure.</param>
     /// <returns>
     /// <see langword="false"/> outside a request on this thread, during initialization, destruction or
-    /// delayed writeback, or if libfuse supplies no context.
+    /// delayed writeback, if libfuse supplies no context, or if the user, group and caller IDs are all zero.
     /// </returns>
     /// <remarks>
-    /// Call on the callback thread before awaiting or scheduling work. Successful lookup does not
-    /// guarantee that all IDs are available, for example across PID or user namespaces.
+    /// Call on the callback thread before awaiting or scheduling work. Linux can omit all three IDs
+    /// during file and directory release and hidden-file cleanup. A root request with a nonzero PID
+    /// is available. Even on success, individual IDs can be unavailable across namespace boundaries.
     /// </remarks>
     public static bool TryGetContext(out FuseContext context)
         => RequestScope.TryGetContext(out context);

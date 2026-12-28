@@ -385,7 +385,7 @@ internal static partial class Program
         [DllImport("callback_tests", EntryPoint = "context_size", CallingConvention = CallingConvention.Cdecl)]
         internal static extern nuint ContextSize();
         [DllImport("callback_tests", EntryPoint = "test_context", CallingConvention = CallingConvention.Cdecl)]
-        internal static extern nint TestContext(int pid);
+        internal static extern nint TestContext(int pid, uint uid = 0xF1234567u, uint gid = 0x87654321u);
         [DllImport("callback_tests", EntryPoint = "stat_size", CallingConvention = CallingConvention.Cdecl)]
         internal static extern nuint StatSize();
         [DllImport("callback_tests", EntryPoint = "statvfs_size", CallingConvention = CallingConvention.Cdecl)]

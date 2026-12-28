@@ -99,8 +99,13 @@ var group = caller.Gid;
 Call on the callback thread before `await` or `Task.Run`. You can pass the
 immutable `FuseContext` copy to other threads. The method returns `false` and
 the default value outside a request, during initialization, destruction or
-delayed writeback, and when libfuse has no context. `FuseFileInfo.Context`
-remains separate per-handle state.
+delayed writeback, when libfuse has no context, or when `Uid`, `Gid` and `Pid`
+are all zero. A root request with a nonzero `Pid` still succeeds.
+
+Linux omits credentials for `Release` and `ReleaseDir`. Libfuse can also call
+`Unlink` without a caller when cleaning up an open-but-unlinked file. Always
+release resources even when lookup fails. If cleanup needs information from
+the original open, keep it in your per-handle `FuseFileInfo.Context`.
 
 - `Uid` and `Gid` identify the caller. Supplementary groups are omitted.
   Namespace boundaries can leave IDs unavailable and reported as zero.
