@@ -11,6 +11,7 @@ on:
       - 'Directory.Build.props'
       - '.github/actions/freebsd-arm64-mono/**'
       - '.github/scripts/*freebsd-arm64-mono.sh'
+      - '.github/scripts/test-alpine.sh'
       - '.github/workflows/platform-tests.yml'
   workflow_dispatch:
 
@@ -254,7 +255,8 @@ jobs:
                 -o "Tests/Debug/arm/$framework/$suite"
             done
           done
-      - name: Prepare host FUSE and enable QEMU if needed
+      - &prepare-host-fuse
+        name: Prepare host FUSE and enable QEMU if needed
         run: |
           sudo apt-get update
           sudo apt-get install -y fuse3
@@ -370,6 +372,67 @@ jobs:
         run: |
           export TMPDIR="$HOME" ARMHF_LIBRARY_PATH="$MONO_ARMHF_PATH/lib"
           sh Tests/run-arm32-dotnet.sh LiveTests
+
+  musl:
+    name: Alpine musl time64 (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: i386 Mono
+            runner: ubuntu-24.04
+            platform: linux/386
+            target: netstandard2.1
+            publish: Tests/Debug/mono
+          - name: ARM32 .NET 10
+            runner: ubuntu-24.04-arm
+            platform: linux/arm/v7
+            target: net10.0
+            publish: Tests/Debug/musl
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    env:
+      IMAGE: alpine:3.23
+      PLATFORM: ${{ matrix.platform }}
+      TEST_TARGET_FRAMEWORK: ${{ matrix.target }}
+      PUBLISH_DIR: ${{ matrix.publish }}
+      REQUIRE_MUSL_TIME64: '1'
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6.0.0
+        with:
+          dotnet-version: 11.0.x
+      - name: Publish for the Alpine runtime
+        run: |
+          if [ "$PLATFORM" = linux/386 ]; then
+            echo "REQUIRE_I386_ON_X64=1" >> "$GITHUB_ENV"
+            echo "I386_TIME_BITS=64" >> "$GITHUB_ENV"
+            echo "MONO_I386_PATH=$RUNNER_TEMP/alpine" >> "$GITHUB_ENV"
+            sh Tests/publish-mono.sh linux-x86
+          else
+            echo "ARM32_TIME_BITS=64" >> "$GITHUB_ENV"
+            echo "ARMHF_LIBRARY_PATH=$RUNNER_TEMP/alpine/lib" >> "$GITHUB_ENV"
+            for suite in CallbackTests OpenFlagsTests LiveTests; do
+              dotnet publish "Tests/$suite/FuseDotNet.$suite.csproj" -c Debug -f net10.0 \
+                -p:TargetFrameworks=net10.0 -r linux-musl-arm --self-contained false \
+                -p:UseAppHost=false -o "$PUBLISH_DIR/$suite"
+            done
+          fi
+      - *prepare-host-fuse
+      - name: Run both shims in Alpine and export the server runtime
+        run: |
+          mkdir -p "$RUNNER_TEMP/alpine"
+          docker run --rm -i --platform "$PLATFORM" -w /work \
+            -v "$GITHUB_WORKSPACE/Tests:/src/Tests:ro" -v "$RUNNER_TEMP/alpine:/export" \
+            -e TEST_TARGET_FRAMEWORK -e PUBLISH_DIR -e REQUIRE_MUSL_TIME64 \
+            -e REQUIRE_I386_ON_X64 -e I386_TIME_BITS -e ARM32_TIME_BITS \
+            "$IMAGE" sh -eu < .github/scripts/test-alpine.sh
+      - name: Run unprivileged musl live mounts with the host client
+        env:
+          REQUIRE_DIRECT_IO_MMAP: '1'
+        run: TMPDIR="$HOME" TEST_PUBLISH_DIR="$PUBLISH_DIR/LiveTests" sh Tests/LiveTests/run.sh
 
   freebsd:
     name: FreeBSD 15 ${{ matrix.name }}

@@ -23,12 +23,13 @@ if (args.Length != 3)
 }
 
 Console.WriteLine($"Live server CLR {Environment.Version}, OS {RuntimeInformation.OSArchitecture}, process {RuntimeInformation.ProcessArchitecture}, pointer size {IntPtr.Size}, stat {FuseFileStat.NativeStructSize} bytes");
+var musl = Environment.GetEnvironmentVariable("REQUIRE_MUSL_TIME64") == "1";
 if (Environment.GetEnvironmentVariable("REQUIRE_I386_ON_X64") == "1")
 {
     var expectedSize = Environment.GetEnvironmentVariable("I386_TIME_BITS") switch
     {
         null or "32" => 96,
-        "64" => 108,
+        "64" => musl ? 144 : 108,
         _ => throw new ArgumentException("Expected 32 or 64 for I386_TIME_BITS.")
     };
 
@@ -45,7 +46,7 @@ if (Environment.GetEnvironmentVariable("ARM32_TIME_BITS") is { } timeBits)
     var expectedSize = timeBits switch
     {
         "32" => 104,
-        "64" => 112,
+        "64" => musl ? 152 : 112,
         _ => throw new ArgumentException("Expected 32 or 64 for ARM32_TIME_BITS.")
     };
 

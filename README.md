@@ -134,7 +134,8 @@ on Linux and FreeBSD, tests multiple libfuse releases, checks i386 and ARM32 nat
 layouts and runs both shim suites and [live mounts](Tests/LiveTests/README.md#freebsd)
 on FreeBSD x64 and ARM64. Linux i386 runs the [library checks](BUILD.md#mono-library-checks)
 and [live mounts](Tests/LiveTests/README.md#i386-mono-on-an-x64-linux-host) under Mono on an x64 host.
-[ARM32 tests](BUILD.md#arm32-runtime-checks) cover both timestamp layouts and
+[Alpine tests](BUILD.md#alpine-musl) cover musl time64 on i386 and ARM32.
+[Debian ARM32 tests](BUILD.md#arm32-runtime-checks) cover both glibc timestamp layouts and
 [live mounts](Tests/LiveTests/README.md#arm32-on-a-64-bit-linux-host) using Mono on
 Debian 11 and .NET on Debian 12 and 13. See [platform checks](BUILD.md#platform-checks)
 for the test environments and coverage.

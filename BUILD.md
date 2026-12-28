@@ -41,6 +41,7 @@ The [platform workflow](.github/workflows/platform-tests.yml) adds the following
 - Ubuntu 26.04 x64 and ARM64 run both shim suites and the [Linux live tests](Tests/LiveTests/README.md) on .NET 10, .NET 11 and Mono. All three runtimes use the host's libfuse. Live tests check open files after replacement and unlink, direct I/O and shared mappings. CI sets `REQUIRE_DIRECT_IO_MMAP=1` so both mapping modes must run.
 - Linux x64 runs both shim suites against pinned libfuse releases from 3.10.5 through 3.18.2. The matrix covers the bitfield change between 3.14.0 and 3.14.1 and the file handle alignment change in 3.17.
 - Each release also supplies the headers for [compile-time layout checks](Tests/CallbackTests/layout32.c) using Linux i386 and ARM32 cross-compilers.
+- [Alpine 3.23](#alpine-musl) runs both shim suites and live mounts on i386 Mono and ARMv7 .NET 10 with musl time64.
 - Debian armhf containers run both [ARM32 suites](#arm32-runtime-checks) under Mono on Debian 11, 12 and 13. Debian 12 and 13 also run .NET 10 and 11. All jobs run [ARM32 live mounts](Tests/LiveTests/README.md#arm32-on-a-64-bit-linux-host) with the host's mount helper and C client.
 - Debian 11, 12 and 13 i386 containers run the [Mono library checks](#mono-library-checks) and supply the runtime for [i386 live mounts](Tests/LiveTests/README.md#i386-mono-on-an-x64-linux-host) on x64 hosts. All three use their packaged time32 libfuse. Debian 12 and 13 also run with a private time64 build of libfuse 3.17.2. The packages exercise both the compact and padded file information layouts.
 - FreeBSD 15 amd64 and arm64 VMs run both shim suites and the [FreeBSD live mount test](Tests/LiveTests/README.md#freebsd) on .NET 10. Both use `dotnet`, `fusefs-libs3` and `pkgconf` from the latest package branch. The amd64 job also runs all three suites with the `mono6.8` package. The [arm64 job](#freebsd-arm64) runs them on Mono when the runtime is cached. Only the live test needs the `fusefs` kernel module and mount permissions.
@@ -77,6 +78,22 @@ To populate or replenish the cache for pull requests, select **Actions → FreeB
 
 Both workflows use the [same cache key](.github/actions/freebsd-arm64-mono/action.yml), which includes the guest release, architecture, ports revision and [build script](.github/scripts/freebsd-arm64-mono.sh) hash. Each Mono run publishes fresh test assemblies with `sh Tests/publish-mono.sh freebsd-arm64`. The manual workflow also reports setup and test times.
 
+## Alpine musl
+
+The [platform workflow](.github/workflows/platform-tests.yml) publishes the three
+test assemblies for Alpine x86 (Mono, `netstandard2.1`) and ARMv7 (.NET 10,
+`linux-musl-arm` without an app host). The [Alpine test script](.github/scripts/test-alpine.sh)
+runs both shim suites against the distribution's headers, libfuse and runtime.
+`REQUIRE_MUSL_TIME64=1` adds explicit checks for a 144-byte i386 or 152-byte
+ARM32 `stat`. The loader, runtime and libraries are then staged for
+[unprivileged live mounts](Tests/LiveTests/README.md#alpine-musl) outside the container.
+
+The 32-bit musl 1.2 layouts retain the inode offsets of the time32 structures
+and append three time64 timestamps. The wrapper checks the loaded libfuse inode
+offset and the presence of musl's `__fstat_time64` entry point. MirrorFs uses
+the ordinary large-file functions and the time64 timestamp setters selected by
+musl's headers. Its Linux attribute queries require libc with `statx` support.
+
 ## ARM32 runtime checks
 
 The ARM64 runner checks whether an ARMv7 container can execute and enables QEMU only if needed. A second Debian 11 job always runs ARM32 Mono under QEMU on x64 so every platform workflow tests DllMap injection and the emulated live server.
@@ -108,7 +125,7 @@ done
 
 After publishing both .NET versions, run `sh Tests/run-arm32-dotnet.sh CallbackTests OpenFlagsTests` to exercise both. For a [private libfuse build](#mono-library-checks), select its headers and time flags in `FUSE_CFLAGS` and its library directory in `LD_LIBRARY_PATH`.
 
-`ARM32_TIME_BITS` is a test assertion. The library independently determines the layout from the inode offset used by the loaded libfuse. The shim checks above need no mount privileges. For the live phase the host needs access to `/dev/fuse` and a working `fusermount3`. All libfuse 3.17.2 jobs require both direct I/O mapping modes. The Debian 11 and 12 packages allow the positive mapping check to skip.
+`ARM32_TIME_BITS` is a test assertion. The library independently determines the glibc layout from the inode offset used by the loaded libfuse. The shim checks above need no mount privileges. For the live phase the host needs access to `/dev/fuse` and a working `fusermount3`. All libfuse 3.17.2 jobs require both direct I/O mapping modes. The Debian 11 and 12 packages allow the positive mapping check to skip.
 
 ## Mono library checks
 

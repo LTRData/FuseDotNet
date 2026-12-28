@@ -63,6 +63,14 @@ dotnet publish Tests/LiveTests/FuseDotNet.LiveTests.csproj -c Debug -f "$TEST_TA
 REQUIRE_DIRECT_IO_MMAP=1 sh Tests/LiveTests/run.sh
 ```
 
+### Alpine musl
+
+Both [Alpine jobs](../../BUILD.md#alpine-musl) run the same 64-bit client and host
+mount helper as the Debian jobs. The server uses Alpine's private loader and
+libraries. The i386 server runs under Mono, and ARMv7 uses the packaged .NET 10
+runtime and ICU data, under QEMU when necessary. Both jobs check the musl
+`stat` size and require both direct I/O mapping modes.
+
 ### i386 Mono on an x64 Linux host
 
 The [i386 jobs](../../.github/workflows/platform-tests.yml) publish the live server and
@@ -103,7 +111,7 @@ The Debian 11 ARM32 job on x64 always uses QEMU. The host runs
 `fusermount3` and the C client. Only the server uses the ARM32 libraries.
 
 The server checks the process architecture, pointer width and `stat` size before
-mounting. The time32 layout uses 104 bytes and time64 uses 112 bytes. Debian 11
+mounting. With glibc the time32 layout uses 104 bytes and time64 uses 112 bytes. Debian 11
 runs Mono. Debian 12 and 13 run Mono, .NET 10 and .NET 11 with both time layouts.
 
 | Debian | ARM32 libfuse | `ARM32_TIME_BITS` | `REQUIRE_DIRECT_IO_MMAP` |

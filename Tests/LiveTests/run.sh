@@ -29,7 +29,7 @@ if [ "$target" = netstandard2.1 ]; then
     publish=$(cd -P "${TEST_PUBLISH_DIR:?Set TEST_PUBLISH_DIR to the published Mono server directory}" && pwd)
     mono_root=${MONO_ARMHF_PATH:-${MONO_I386_PATH:-}}
     if [ -n "$mono_root" ]; then
-        # Use the Debian runtime only for the server. The helper and client run on the host.
+        # Use the private runtime only for the server. The helper and client run on the host.
         mono_root=$(cd -P "$mono_root" && pwd)
         libs="$mono_root/lib"
         if [ -n "${MONO_ARMHF_PATH:-}" ]; then
@@ -37,6 +37,8 @@ if [ "$target" = netstandard2.1 ]; then
             if [ -n "${QEMU_ARM:-}" ]; then
                 set -- "$QEMU_ARM" "$@"
             fi
+        elif [ "${REQUIRE_MUSL_TIME64:-0}" = 1 ]; then
+            set -- "$libs/ld-musl-i386.so.1"
         else
             set -- "$libs/ld-linux.so.2"
         fi
@@ -49,10 +51,17 @@ if [ "$target" = netstandard2.1 ]; then
 elif [ -n "${ARMHF_LIBRARY_PATH:-}" ]; then
     publish=$(cd -P "${TEST_PUBLISH_DIR:?Set TEST_PUBLISH_DIR to the published linux-arm server directory}" && pwd)
     libs=$(cd -P "$ARMHF_LIBRARY_PATH" && pwd)
-    # When invoked through ld.so, the .NET app host looks for its DLL beside the loader.
-    loader="$publish/ld-linux-armhf.so.3"
-    cp "$libs/ld-linux-armhf.so.3" "$loader"
-    set -- "$loader" --library-path "$libs" "$publish/FuseDotNet.LiveTests"
+    if [ "${REQUIRE_MUSL_TIME64:-0}" = 1 ]; then
+        # The Alpine runtime uses a framework-dependent DLL and resolves its
+        # hostfxr relative to the executable (the private loader named dotnet).
+        export DOTNET_ROOT="$libs/dotnet" ICU_DATA="$libs/icu/"
+        set -- "$DOTNET_ROOT/dotnet" --library-path "$libs" "$DOTNET_ROOT/host-arm" "$publish/FuseDotNet.LiveTests.dll"
+    else
+        # When invoked through ld.so, the .NET app host looks for its DLL beside the loader.
+        loader="$publish/ld-linux-armhf.so.3"
+        cp "$libs/ld-linux-armhf.so.3" "$loader"
+        set -- "$loader" --library-path "$libs" "$publish/FuseDotNet.LiveTests"
+    fi
     if [ -n "${QEMU_ARM:-}" ]; then
         set -- "$QEMU_ARM" "$@"
     fi
@@ -105,8 +114,11 @@ for mode in $modes; do
     "$@" "$work/backing" "$work/mount" "$mode" > server.log 2>&1 &
     pid=$!
     attempts=0
+    limit=100
+    # The Alpine .NET runtime can take longer to start under user-mode emulation.
+    if [ -n "${QEMU_ARM:-}" ] && [ "${REQUIRE_MUSL_TIME64:-0}" = 1 ]; then limit=1200; fi
     until is_mounted; do
-        if ! kill -0 "$pid" 2>/dev/null || [ "$attempts" -ge 100 ]; then
+        if ! kill -0 "$pid" 2>/dev/null || [ "$attempts" -ge "$limit" ]; then
             cat server.log
             kill "$pid" 2>/dev/null || true
             exit 1
