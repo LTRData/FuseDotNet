@@ -171,8 +171,9 @@ pwsh -NoProfile -File .github/scripts/Test-NuGetPackage.ps1 "$LocalNuGetPath"/*.
 
 The [library project](FuseDotNet/FuseDotNet.csproj) packages
 [`docs/nuget-readme.md`](docs/nuget-readme.md) as `README.md` and includes
-[`docs/migrating-to-3.0.md`](docs/migrating-to-3.0.md) at the same path inside
-the archive. The [packaging workflow](.github/workflows/publish-nuget.yml)
-compares both files with their sources and checks the README selection,
-description, breaking-change notice and migration link before uploading the
+[`docs/migrating-to-3.0.md`](docs/migrating-to-3.0.md) and
+[`docs/agent-migration-prompt-3.0.md`](docs/agent-migration-prompt-3.0.md)
+at their original paths. The [packaging workflow](.github/workflows/publish-nuget.yml)
+compares all three files with their sources and checks the README selection,
+description, breaking-change notice and migration links before uploading the
 artifacts. Pull requests run these checks without publishing credentials.

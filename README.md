@@ -19,6 +19,8 @@ Rebuild applications and filesystem implementations together. The
 [migration guide](docs/migrating-to-3.0.md) lists the required callback
 changes and checks to run before deploying. It ships in the NuGet package
 alongside the [consumer README](docs/nuget-readme.md).
+If a coding agent is updating your filesystem, give it the
+[3.0 migration prompt](docs/agent-migration-prompt-3.0.md).
 
 | Project | Purpose |
 | --- | --- |

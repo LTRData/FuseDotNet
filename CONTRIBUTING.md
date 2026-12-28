@@ -22,7 +22,8 @@ Describe source, binary and behavioral compatibility separately. For a breaking
 change, show the previous signature, the replacement and what an implementation
 must do differently. Include a regression check that exercises the change.
 
-Keep the [consumer README](docs/nuget-readme.md), [migration guide](docs/migrating-to-3.0.md)
+Keep the [consumer README](docs/nuget-readme.md), [migration guide](docs/migrating-to-3.0.md),
+[coding agent prompt](docs/agent-migration-prompt-3.0.md)
 and release notes in [the library project](FuseDotNet/FuseDotNet.csproj) consistent.
 Use absolute links to external resources in packaged Markdown and include enough
 detail to migrate offline. Keep contributor and publishing instructions in the

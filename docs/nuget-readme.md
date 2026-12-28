@@ -10,8 +10,10 @@ for each request.
 and application that uses FuseDotNet.** Update plug-ins and their hosts together.
 
 Read the [2.x to 3.0 migration guide](https://github.com/LTRData/FuseDotNet/blob/master/docs/migrating-to-3.0.md)
-before deploying. The same guide is included in this package at
-`docs/migrating-to-3.0.md`.
+before deploying. If a coding agent is updating your filesystem, give it the
+[migration prompt](https://github.com/LTRData/FuseDotNet/blob/master/docs/agent-migration-prompt-3.0.md).
+Both files are available offline in this package at `docs/migrating-to-3.0.md`
+and `docs/agent-migration-prompt-3.0.md`.
 
 - **Implementing a filesystem?** Move flagged `Rename` and configurable `Init` into
   `IFuseOperations`. Implement both overloads of `GetAttr`, `ChMod`, `ChOwn`,

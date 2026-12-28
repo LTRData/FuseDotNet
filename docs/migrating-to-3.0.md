@@ -9,6 +9,10 @@ If you only host a filesystem, start with [mount errors](#main-procedure-and-err
 If you implement [`IFuseOperations`](https://github.com/LTRData/FuseDotNet/blob/master/FuseDotNet/IFuseOperations.cs),
 use the tables below to update your class, then check the behavior of open files.
 
+To have a coding agent migrate your filesystem, open your project and give the
+agent the [3.0 migration prompt](https://github.com/LTRData/FuseDotNet/blob/master/docs/agent-migration-prompt-3.0.md).
+It covers implementation, regression tests and live mount verification.
+
 ## API changes at a glance
 
 | Area | 2.x | 3.0 |

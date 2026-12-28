@@ -6,7 +6,8 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = Join-Path $PSScriptRoot '../..'
 $guide = 'docs/migrating-to-3.0.md'
-$guideUrl = "https://github.com/LTRData/FuseDotNet/blob/master/$guide"
+$agentPrompt = 'docs/agent-migration-prompt-3.0.md'
+$sourceUrl = 'https://github.com/LTRData/FuseDotNet/blob/master'
 
 function Read-PackageText([string] $Name) {
     $entry = $archive.GetEntry($Name)
@@ -34,7 +35,7 @@ try {
         throw 'Provide a description of FuseDotNet for NuGet consumers.'
     }
     $notes = [string] $metadata.releaseNotes
-    if ($notes -notmatch 'breaking' -or $notes -notmatch 'rebuild' -or -not $notes.Contains($guideUrl)) {
+    if ($notes -notmatch 'breaking' -or $notes -notmatch 'rebuild' -or -not $notes.Contains("$sourceUrl/$guide")) {
         throw 'Release notes must flag breaking changes, request a rebuild and link to the migration guide.'
     }
 
@@ -42,14 +43,16 @@ try {
     if ($readme -cne (Get-Content -Raw -LiteralPath (Join-Path $root 'docs/nuget-readme.md'))) {
         throw 'The package README differs from docs/nuget-readme.md.'
     }
-    if (-not $readme.Contains("]($guideUrl)")) {
-        throw 'The package README must link to the migration guide on GitHub.'
-    }
-    if ((Read-PackageText $guide) -cne (Get-Content -Raw -LiteralPath (Join-Path $root $guide))) {
-        throw "The packaged migration guide differs from $guide."
+    foreach ($document in $guide, $agentPrompt) {
+        if (-not $readme.Contains("]($sourceUrl/$document)")) {
+            throw "The package README must link to $document on GitHub."
+        }
+        if ((Read-PackageText $document) -cne (Get-Content -Raw -LiteralPath (Join-Path $root $document))) {
+            throw "The packaged copy of $document differs from its source."
+        }
     }
 
-    Write-Output "Verified the consumer README, migration guide and release metadata in $PackagePath"
+    Write-Output "Verified the consumer README, migration guide, agent prompt and release metadata in $PackagePath"
 }
 finally {
     $archive.Dispose()

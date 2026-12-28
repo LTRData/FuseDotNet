@@ -14,6 +14,7 @@
   <ItemGroup>
     <None Include="../docs/nuget-readme.md" Pack="true" PackagePath="README.md" />
     <None Include="../docs/migrating-to-3.0.md" Pack="true" PackagePath="docs/" />
+    <None Include="../docs/agent-migration-prompt-3.0.md" Pack="true" PackagePath="docs/" />
   </ItemGroup>
 
   <ItemGroup>
