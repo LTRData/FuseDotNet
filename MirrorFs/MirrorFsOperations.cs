@@ -231,9 +231,10 @@ internal class MirrorFsOperations(string basePath) : IFuseOperations
 
     public PosixResult FAllocate(NativeMemory<byte> fileNamePtr, FuseAllocateMode mode, long offset, long length, ref FuseFileInfo fileInfo)
     {
-        if (mode != 0)
+        if (mode != FuseAllocateMode.None)
         {
-            return PosixResult.ENOSYS;
+            // ENOSYS would disable even mode-zero allocations for the entire mount.
+            return PosixResult.ENOTSUP;
         }
 
         return fileInfo.Context is FileHandle file ? file.Allocate(offset, length) : PosixResult.EBADF;

@@ -351,16 +351,10 @@ internal static class NativeMethods
 
     private static void SetModeAndSize(ref FuseFileStat stat, PosixFileMode mode, long size)
     {
-        // Keep MirrorFs's file modes and leave directory sizes unset.
+        // MirrorFs exposes directories and ordinary files. Preserve all permission bits.
         const PosixFileMode typeMask = (PosixFileMode)0xF000;
         var directory = (mode & typeMask) == PosixFileMode.Directory;
-        var attributes = directory ? FileAttributes.Directory : default;
-        if ((mode & PosixFileMode.OwnerWrite) == 0)
-        {
-            attributes |= FileAttributes.ReadOnly;
-        }
-
-        stat.st_mode = attributes.ToPosixFileMode();
+        stat.st_mode = (mode & ~typeMask) | (directory ? PosixFileMode.Directory : PosixFileMode.Regular);
         stat.st_size = directory ? 0 : size;
     }
 }

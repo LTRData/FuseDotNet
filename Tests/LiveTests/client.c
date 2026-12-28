@@ -36,6 +36,8 @@ static void check_allocation(void)
     assert(fd >= 0);
     assert(fallocate(fd, 0, 0, 1) == 0);
     assert(length("backing/allocation") == 8);
+    assert(fallocate(fd, FALLOC_FL_KEEP_SIZE, 0, 2048) == -1 && errno == EOPNOTSUPP);
+    assert(length("backing/allocation") == 8);
     assert(fallocate(fd, 0, 1024, 1024) == 0);
     assert(length("backing/allocation") == 2048);
     assert(close(fd) == 0);
@@ -45,7 +47,7 @@ static void check_allocation(void)
     assert(fd >= 0 && read(fd, bytes, sizeof(bytes)) == 8);
     assert(memcmp(bytes, "preserve", 8) == 0);
     assert(close(fd) == 0);
-    puts("PASS: fallocate preserves existing data and extends beyond EOF");
+    puts("PASS: fallocate still works after an unsupported mode and preserves existing data");
 }
 #endif
 
@@ -113,6 +115,14 @@ int main(int argc, char **argv)
     assert(fd >= 0);
     char first;
     assert(pread(fd, &first, 1, 0) == 1 && first == 'o');
+    struct stat mode;
+    assert(chmod("mount/file", 0700) == 0);
+    assert(stat("backing/file", &mode) == 0 && (mode.st_mode & 07777) == 0700);
+    assert(stat("mount/file", &mode) == 0 && (mode.st_mode & 07777) == 0700);
+    assert(fchmod(fd, 0751) == 0);
+    assert(stat("backing/file", &mode) == 0 && (mode.st_mode & 07777) == 0751);
+    assert(fstat(fd, &mode) == 0 && (mode.st_mode & 07777) == 0751);
+    puts("PASS: chmod and fchmod report exact backing permissions");
     assert(rename("backing/file", "backing/original") == 0);
     assert(rename("backing/replacement", "backing/file") == 0);
     assert(ftruncate(fd, 3) == 0);

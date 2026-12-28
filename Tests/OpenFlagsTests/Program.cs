@@ -268,7 +268,7 @@ internal static class Program
                 Equal(original.st_mode, stat.st_mode, "original read-only mode");
                 Equal(atime, stat.st_atim.ToDateTime().UtcDateTime, "original access time");
                 Equal(mtime, stat.st_mtim.ToDateTime().UtcDateTime, "original write time");
-                File.SetAttributes(moved, FileAttributes.Normal);
+                Equal(PosixResult.Success, operations.ChMod(default, PosixFileMode.OwnerAll, ref info), "set owner permissions after replacement");
                 Equal(PosixResult.Success, operations.Truncate(name, 5, ref info), "truncate open file");
                 Equal("origi", File.ReadAllText(moved), "renamed file resized");
                 Equal("replacement", File.ReadAllText(path), "replacement untouched");
@@ -277,7 +277,7 @@ internal static class Program
                 Equal("or", Read(operations, ref info), "open file still accessible");
                 Equal(PosixResult.Success, operations.GetAttr(name, out stat, ref info), "attributes after unlink");
                 Equal(2L, stat.st_size, "attributes of open file");
-                Equal(FileAttributes.Normal.ToPosixFileMode(), stat.st_mode, "updated mode after unlink");
+                Equal(PosixFileMode.Regular | PosixFileMode.OwnerAll, stat.st_mode, "updated mode after unlink");
                 Write(operations, ref info, "abc", 2);
                 Equal(PosixResult.Success, operations.GetAttr(default, out stat, ref info), "attributes after positioned write without a path");
                 Equal(5L, stat.st_size, "open size includes positioned write");
@@ -399,6 +399,7 @@ internal static class Program
         var info = Open(operations, "/allocate", PosixOpenFlags.Write);
         try
         {
+            Equal(PosixResult.ENOTSUP, operations.FAllocate(default, FuseAllocateMode.KeepSize, 0, 2048, ref info), "unsupported allocation mode");
             var result = operations.FAllocate(default, 0, 0, 1, ref info);
             Equal("preserve", File.ReadAllText(path), "allocating within a file must not truncate it");
             if (result == PosixResult.ENOTSUP)
@@ -437,7 +438,8 @@ internal static class Program
         {
             var file = FuseHelper.SpanFromIntPtr(ptr);
             var (access, modification) = MetadataTimes(time32Only);
-            Equal(PosixResult.Success, operations.ChMod(new(ptr, name.Length), PosixFileMode.OwnerRead), "chmod by path");
+            const PosixFileMode permissions = PosixFileMode.OwnerAll | PosixFileMode.GroupReadExecute | PosixFileMode.OthersExecute;
+            Equal(PosixResult.Success, operations.ChMod(new(ptr, name.Length), permissions), "chmod by path");
             Equal(PosixResult.Success, operations.UTime(file, access, modification), "set timestamps by path");
             if (time32Only)
             {
@@ -452,7 +454,7 @@ internal static class Program
             }
 
             Equal(PosixResult.Success, operations.GetAttr(file, out var stat), "get path metadata");
-            Equal(FileAttributes.ReadOnly.ToPosixFileMode(), stat.st_mode, "read-only mode by path");
+            Equal(PosixFileMode.Regular | permissions, stat.st_mode, "exact permissions by path");
             Equal(access, stat.st_atim, "path access time with nanoseconds");
             Equal(modification, stat.st_mtim, "path modification time with nanoseconds");
             Equal(PosixResult.Success, operations.ChMod(new(ptr, name.Length), PosixFileMode.OwnerReadWrite), "restore mode by path");
@@ -493,7 +495,7 @@ internal static class Program
             }
 
             Equal(PosixResult.Success, operations.GetAttr(default, out var stat, ref info), "get metadata after unlink");
-            Equal(FileAttributes.ReadOnly.ToPosixFileMode(), stat.st_mode, "original file read-only");
+            Equal(PosixFileMode.Regular | PosixFileMode.OwnerRead, stat.st_mode, "owner-only read after unlink");
             Equal(access, stat.st_atim, "handle access time with nanoseconds");
             Equal(modification, stat.st_mtim, "handle modification time with nanoseconds");
 

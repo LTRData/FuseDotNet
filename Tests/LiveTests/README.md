@@ -9,7 +9,9 @@ the unlinked handle and tests a shared mapping with `direct_io` set. On Linux th
 test interleaves writes through the mount with a write directly to the backing file.
 The client also writes at EOF and appends through a separate handle. After unmount,
 the script checks that releasing both handles preserved both writes. Linux mounts
-exercise allocation within an existing file and beyond EOF.
+exercise allocation within an existing file and beyond EOF, with an unsupported mode
+between the two requests. All platforms check exact backing and mounted permissions
+after `chmod` and `fchmod`.
 
 The 64-bit client creates files dated one second beyond the time32 limit and in
 2100. A fresh open and lookup must report `EOVERFLOW` on time32. On time64 the
