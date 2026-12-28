@@ -10,12 +10,18 @@ using System.Runtime.Versioning;
 [SupportedOSPlatform("linux")]
 [SupportedOSPlatform("freebsd")]
 #endif
-internal static class Program
+internal static partial class Program
 {
     private static int assertions;
 
-    private static unsafe void Main()
+    private static unsafe void Main(string[] args)
     {
+        if (args is ["--binding", var mode, var version])
+        {
+            CheckBinding(mode, version);
+            return;
+        }
+
         Console.WriteLine($"OS {RuntimeInformation.OSArchitecture}, process {RuntimeInformation.ProcessArchitecture}, pointer size {IntPtr.Size}");
         if (Environment.GetEnvironmentVariable("REQUIRE_I386_ON_X64") == "1")
         {

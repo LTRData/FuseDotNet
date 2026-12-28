@@ -1,5 +1,12 @@
 # Callback regression checks
 
+For the separate Linux x64 runtime package checks, run `sh Tests/CallbackTests/runtime.sh`
+with Docker and the .NET 11 SDK. The script publishes both test programs and
+runs them in fresh Debian 12 and 13 containers without libfuse development
+files. Separate processes exercise each first use, concurrent initialization,
+missing libraries, retry, symbol errors, both SONAMEs together, an unversioned
+library, a .NET resolver and Mono dllmap. No mount or FUSE device is needed.
+
 Install the .NET 10 SDK, a C compiler, pkg-config and libfuse 3 development headers, then run from the repository root:
 
 ```sh

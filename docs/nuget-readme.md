@@ -33,6 +33,12 @@ Install **libfuse 3** for the architecture of your process. The host needs kerne
 FUSE support, a mount point and permission to mount. The package supports Linux
 x86, x64, ARM32 and ARM64, and FreeBSD x64 and ARM64.
 
+On Linux, FuseDotNet tries `fuse3`, then `libfuse3.so.4` and `libfuse3.so.3`
+when a library cannot be loaded. This supports Debian 12 and 13 with just
+the `fuse3` runtime package. FreeBSD uses `fuse3`. Existing .NET import
+resolvers and Mono dllmap entries for `fuse3` take priority. Configure them
+before the first libfuse call.
+
 Implement [`IFuseOperations`](https://github.com/LTRData/FuseDotNet/blob/master/FuseDotNet/IFuseOperations.cs).
 For a foreground, single-threaded mount, pass your implementation and an existing
 mount directory to a method like this one.

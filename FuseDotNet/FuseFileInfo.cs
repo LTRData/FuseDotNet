@@ -120,7 +120,7 @@ public struct FuseFileInfo
 
         private static Version GetVersion()
         {
-            var text = Marshal.PtrToStringAnsi(NativeMethods.FusePackageVersion());
+            var text = Marshal.PtrToStringAnsi(LibFuse.Instance.PackageVersion);
             if (!System.Version.TryParse(text?.Split('-', '+')[0], out var version) || version.Major != 3 || (version.Minor == 14 && version.Build < 0))
             {
                 throw new PlatformNotSupportedException($"Unrecognized libfuse package version '{text}'.");

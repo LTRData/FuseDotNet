@@ -148,7 +148,7 @@ internal static class Linux32Time64FileStat
         var entry = stackalloc long[4];
         entry[0] = 0;
         var name = stackalloc byte[2] { (byte)'.', 0 };
-        var length = NativeMethods.FuseAddDirEntry(0, entry, 32, name, &stat, 1);
+        var length = LibFuse.Instance.AddDirEntry(0, entry, 32, name, &stat, 1);
         if (length != 32 || entry[0] is not (32 or 64))
         {
             throw new PlatformNotSupportedException("Unrecognized 32-bit Linux libfuse stat layout.");

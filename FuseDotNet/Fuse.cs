@@ -77,7 +77,7 @@ public static class Fuse
                 argv[i] = StringToCoTaskMemUTF8(arguments[i]);
             }
 
-            return NativeMethods.fuse_main_real(arguments.Length, argv, operations,
+            return LibFuse.Instance.Main(arguments.Length, argv, operations,
                 operations is null ? 0 : Marshal.SizeOf(operations), 0);
         }
         finally

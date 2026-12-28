@@ -41,7 +41,16 @@ The current native platform mappings are:
 | Linux | x86, x64, ARM32, ARM64 | Requires a compatible runtime and native FUSE 3 installation. |
 | FreeBSD | x64, ARM64 | CI exercises .NET 10 on both architectures. It also tests `netstandard2.1` on Mono 6.8 on x64 and on ARM64 when the [runtime is cached](BUILD.md#freebsd-arm64). |
 
-Install FUSE 3 separately and ensure the native library can be resolved as `fuse3`. The host also needs kernel FUSE support and appropriate device and mount-point permissions. Framework compatibility alone does not add Windows or macOS support.
+Install FUSE 3 for the process architecture. On Debian 12 and 13, installing
+`fuse3` is sufficient to run an application. The host also needs kernel FUSE
+support and appropriate device and mount-point permissions.
+
+FuseDotNet first asks the runtime for `fuse3`. On Linux, if loading fails, it
+tries `libfuse3.so.4` and then `libfuse3.so.3`. FreeBSD keeps the original
+`fuse3` lookup. The first successful binding serves all mounts and ABI checks
+in that copy of FuseDotNet. A missing symbol in a loaded library is an error.
+Applications can still register a .NET import resolver or use Mono dllmap
+for `fuse3` before first use. Configure a consistent mapping for all symbols.
 
 Mount privileges depend on the host configuration. On Linux, [libfuse's `fusermount3` helper](https://github.com/libfuse/libfuse#security-implications) can allow ordinary users to mount their own file systems.
 
