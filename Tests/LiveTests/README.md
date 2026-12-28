@@ -1,8 +1,17 @@
 # Live FUSE tests on Linux and FreeBSD
 
 Each run mounts a test-only MirrorFs subclass in the foreground with a disposable backing
-directory. On Linux the client first checks that an unsupported file option fails with
-`EOPNOTSUPP` and that an ordinary open and read still succeed.
+directory. A client worker thread creates a directory with umask `0027`.
+The server saves the `MkDir` caller snapshot in the backing directory. The
+client verifies its effective user and group, Linux thread ID or FreeBSD
+process ID, and umask. The server checks for context leaks during the mount
+lifecycle and after unmount.
+
+On Linux the client checks that an unsupported file option fails with
+`EOPNOTSUPP` and that an ordinary open and read still succeed. Linux omits
+credentials on release. After unmount, the script verifies that `ReleaseDir`,
+`Release` of the open-but-unlinked file and libfuse's subsequent hidden-file
+`Unlink` each ran without reporting a caller.
 The C client replaces an open file from outside the mount and unlinks another
 through the mount. It verifies the size with `fstat` after each `ftruncate`, reads through
 the unlinked handle and tests a shared mapping with `direct_io` set. On Linux the append

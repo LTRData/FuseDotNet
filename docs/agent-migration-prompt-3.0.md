@@ -66,6 +66,15 @@ file through the original handle.
   must outlive a call. Clean up failed opens. Dispose owned resources and clear
   `Context` exactly once in `Release` or `ReleaseDir`. Clearing the property frees
   the managed handle without disposing the referenced object.
+- **Native workarounds.** For 3.0.1 or later, review private libfuse imports.
+  Linux runtime SONAMEs are supported directly. If the application requires
+  a private library, map all three names or disable fallback with
+  `AppContext.SetSwitch("FuseDotNet.DisableLibFuseFallback", true)` before
+  using libfuse or `FuseFileInfo.options`. Test with the private library
+  missing and a system library available. Replace manual
+  `fuse_get_context` reads with `Fuse.TryGetContext` on the callback thread.
+  Preserve the authorization policy. Handle an unavailable caller, including
+  all-zero IDs during cleanup, and always release owned resources.
 - **Options and flags.** `FuseFileInfo.options` is a property and
   `FuseFileInfoOptions` uses `uint`. Remove obsolete offset and bitfield
   workarounds. Set options before acquiring handles where practical. Mask access

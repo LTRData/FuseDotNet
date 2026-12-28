@@ -8,7 +8,7 @@
     <AssemblyOriginatorKeyFile>..\FuseDotNet.snk</AssemblyOriginatorKeyFile>
     <Description>Implement FUSE 3 filesystems in .NET on Linux and FreeBSD using managed callbacks and direct views of native buffers.</Description>
     <PackageReadmeFile>README.md</PackageReadmeFile>
-    <PackageReleaseNotes>Breaking changes in 3.0. Rebuild 2.x implementations and applications. Update IFuseOperations, file information and timestamp handling, and catch FuseMountException for mount failures. Migration guide included at docs/migrating-to-3.0.md and available at $(RepositoryUrl)/blob/master/docs/migrating-to-3.0.md</PackageReleaseNotes>
+    <PackageReleaseNotes>3.0.1 adds Linux runtime library lookup and Fuse.TryGetContext for request caller information. If a private library is required, map all three names or set the FuseDotNet.DisableLibFuseFallback AppContext switch before first use. All-zero caller IDs return false. Breaking changes in 3.0. Rebuild 2.x implementations and applications. Update IFuseOperations, file information and timestamp handling, and catch FuseMountException for mount failures. Migration guide included at docs/migrating-to-3.0.md and available at $(RepositoryUrl)/blob/master/docs/migrating-to-3.0.md</PackageReleaseNotes>
   </PropertyGroup>
 
   <ItemGroup>

@@ -77,6 +77,19 @@ jobs:
           TEST_TARGET_FRAMEWORK=net11.0 sh Tests/LiveTests/run.sh
           TEST_PUBLISH_DIR=Tests/Debug/mono/LiveTests sh Tests/LiveTests/run.sh
 
+  runtime:
+    name: Runtime-only libfuse on Debian 12 and 13 (.NET and Mono)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6.0.0
+        with:
+          dotnet-version: 11.0.x
+      - run: sh Tests/CallbackTests/runtime.sh
+
   libfuse:
     name: libfuse ${{ matrix.version }} (x64 shims, i386 and ARM32 layouts)
     runs-on: ubuntu-24.04

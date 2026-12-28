@@ -57,9 +57,31 @@ public static class Fuse
     }
 
     /// <summary>
+    /// Copies the calling user's credentials and creation mask for the current filesystem request.
+    /// </summary>
+    /// <param name="context">A snapshot that can be used after the callback, or the default value on failure.</param>
+    /// <returns>
+    /// <see langword="false"/> outside a request on this thread, during initialization, destruction or
+    /// delayed writeback, if libfuse supplies no context, or if the user, group and caller IDs are all zero.
+    /// </returns>
+    /// <remarks>
+    /// Call on the callback thread before awaiting or scheduling work. Linux can omit all three IDs
+    /// during file and directory release and hidden-file cleanup. A root request with a nonzero PID
+    /// is available. Even on success, individual IDs can be unavailable across namespace boundaries.
+    /// </remarks>
+    public static bool TryGetContext(out FuseContext context)
+        => RequestScope.TryGetContext(out context);
+
+    /// <summary>
     /// Call %Fuse without file system operations. Useful for example to list available command line
     /// switches, version etc.
     /// </summary>
+    /// <remarks>
+    /// On Linux, a <see cref="DllNotFoundException"/> for <c>fuse3</c> also triggers lookup of
+    /// <c>libfuse3.so.4</c> and <c>libfuse3.so.3</c>, even when thrown by a custom resolver.
+    /// Set <c>AppContext.SetSwitch("FuseDotNet.DisableLibFuseFallback", true)</c> before first use
+    /// to keep only the original import name.
+    /// </remarks>
     /// <param name="args">Command line arguments to pass to fuse_main().</param>
     /// <returns>The exit status returned by libfuse.</returns>
     public static FuseMainResult CallMain(IEnumerable<string> args)
@@ -77,7 +99,7 @@ public static class Fuse
                 argv[i] = StringToCoTaskMemUTF8(arguments[i]);
             }
 
-            return NativeMethods.fuse_main_real(arguments.Length, argv, operations,
+            return LibFuse.Instance.Main(arguments.Length, argv, operations,
                 operations is null ? 0 : Marshal.SizeOf(operations), 0);
         }
         finally
@@ -99,7 +121,7 @@ public static class Fuse
     {
         logger ??= new NullLogger();
 
-        var fuseOperationProxy = new FuseOperationProxy(operations, logger);
+        var fuseOperationProxy = new FuseOperationProxy(operations, logger, LibFuse.Instance.GetContext);
 
         var fuseOperations = new FuseOperations
         {

@@ -3,13 +3,45 @@
 #include <assert.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
+#ifdef __linux__
+#include <sys/syscall.h>
+#endif
 #include <unistd.h>
+
+static void *check_context(void *unused)
+{
+    (void)unused;
+    // Issue the request from a worker so Linux's thread ID differs from getpid().
+#ifdef __linux__
+    int expected_pid = (int)syscall(SYS_gettid);
+    assert(expected_pid != getpid());
+#else
+    int expected_pid = getpid();
+#endif
+    mode_t previous = umask(0027);
+    assert(mkdir("mount/caller", 0777) == 0);
+    umask(previous);
+
+    FILE *file = fopen("backing/caller/context", "r");
+    assert(file != NULL);
+    unsigned uid, gid, mask;
+    int pid;
+    assert(fscanf(file, "%u %u %d %u", &uid, &gid, &pid, &mask) == 4);
+    assert(fclose(file) == 0);
+    assert(uid == geteuid() && gid == getegid());
+    assert(pid == expected_pid && mask == 0027);
+    assert(unlink("backing/caller/context") == 0);
+    assert(rmdir("backing/caller") == 0);
+    puts("PASS: MkDir context matches client credentials, caller ID and umask");
+    return NULL;
+}
 
 static off_t length(const char *path)
 {
@@ -107,7 +139,15 @@ static void check_future_open(const char *source, const char *path, int64_t seco
 int main(int argc, char **argv)
 {
     assert(argc == 2);
+    pthread_t worker;
+    assert(pthread_create(&worker, NULL, check_context, NULL) == 0);
+    assert(pthread_join(worker, NULL) == 0);
 #ifdef __linux__
+    // Exercise RELEASEDIR as well as RELEASE of the open file unlinked below.
+    int directory = open("mount", O_RDONLY | O_DIRECTORY);
+    assert(directory >= 0);
+    assert(close(directory) == 0);
+
     // ENOSYS would make Linux report success and suppress future open calls.
     assert(open("mount/unsupported", O_RDONLY) == -1 && errno == EOPNOTSUPP);
 #endif

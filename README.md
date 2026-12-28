@@ -41,9 +41,57 @@ The current native platform mappings are:
 | Linux | x86, x64, ARM32, ARM64 | Requires a compatible runtime and native FUSE 3 installation. |
 | FreeBSD | x64, ARM64 | CI exercises .NET 10 on both architectures. It also tests `netstandard2.1` on Mono 6.8 on x64 and on ARM64 when the [runtime is cached](BUILD.md#freebsd-arm64). |
 
-Install FUSE 3 separately and ensure the native library can be resolved as `fuse3`. The host also needs kernel FUSE support and appropriate device and mount-point permissions. Framework compatibility alone does not add Windows or macOS support.
+Install FUSE 3 for the process architecture. On Debian 12 and 13, installing
+`fuse3` is sufficient to run an application. The host also needs kernel FUSE
+support and appropriate device and mount-point permissions.
+
+FuseDotNet first asks the runtime for `fuse3`. On Linux, if loading fails, it
+tries `libfuse3.so.4` and then `libfuse3.so.3`. FreeBSD keeps the original
+`fuse3` lookup. The first successful binding serves all mounts and ABI checks
+in that copy of FuseDotNet. A missing symbol in a loaded library is an error.
 
 Mount privileges depend on the host configuration. On Linux, [libfuse's `fusermount3` helper](https://github.com/libfuse/libfuse#security-implications) can allow ordinary users to mount their own file systems.
+
+### Requiring a private libfuse
+
+Configure native lookup before the first libfuse call or access to
+`FuseFileInfo.options`. A `DllNotFoundException` from an application's resolver
+for `fuse3` also triggers Linux fallback. A missing private library can
+therefore select an installed system library.
+
+To keep a resolver or Mono dllmap that handles only `fuse3`, disable
+FuseDotNet's additional Linux lookups at startup.
+
+```csharp
+AppContext.SetSwitch("FuseDotNet.DisableLibFuseFallback", true);
+```
+
+The runtime still resolves `fuse3` normally. Returning zero from a .NET
+resolver lets the runtime continue searching. If the private library is
+required, propagate a load failure. The switch leaves an existing binding
+unchanged.
+
+Alternatively, a .NET application can require the same library for all three
+names. Load it once, let startup fail if it is missing, and keep the handle
+alive for the lifetime of the binding.
+
+```csharp
+using FuseDotNet;
+using System.Runtime.InteropServices;
+
+var handle = NativeLibrary.Load("/opt/myfs/lib/libfuse3.so.4");
+NativeLibrary.SetDllImportResolver(typeof(Fuse).Assembly, (name, _, _) =>
+    name is "fuse3" or "libfuse3.so.4" or "libfuse3.so.3" ? handle : 0);
+```
+
+If the assembly already has a resolver, add these names to it.
+
+**Recovery after a failed lookup.** A failed `Fuse.CallMain` library lookup
+can be retried after correcting the configuration. If libfuse lookup fails
+while initializing the native layout for `FuseFileInfo.options`, the runtime
+caches that initialization failure. Further access can keep throwing
+`TypeInitializationException` even after `CallMain` succeeds. Correct the
+configuration and restart the application.
 
 ## Implementing a file system
 
@@ -70,6 +118,42 @@ See the [migration guide](docs/migrating-to-3.0.md) for updated signatures and e
 - `Init` receives both connection information and the initialized configuration. Modify only required fields. The supported prefix ends at `auto_cache`. Enabling `hard_remove` requires support for open-but-unlinked files.
 - Implement two overloads of `GetAttr`, `ChMod`, `ChOwn`, `Truncate` and `UTime`. The overload with `ref FuseFileInfo` runs when libfuse supplies file information. Use the handle when the original path may have changed.
 - `Fuse.CallMain` returns `FuseMainResult`. A failed `Mount` throws `FuseMountException` with that result. Libfuse writes detailed diagnostics to standard error.
+
+### Identifying the caller
+
+Starting with 3.0.1, call `Fuse.TryGetContext` inside a request callback.
+For example, a filesystem that needs caller information to create an entry
+can check for it in `Create` or `MkDir`.
+
+```csharp
+if (!Fuse.TryGetContext(out var caller))
+{
+    return PosixResult.EACCES;
+}
+
+var owner = caller.Uid;
+var group = caller.Gid;
+```
+
+Call on the callback thread before `await` or `Task.Run`. You can pass the
+immutable `FuseContext` copy to other threads. The method returns `false` and
+the default value outside a request, during initialization, destruction or
+delayed writeback, when libfuse has no context, or when `Uid`, `Gid` and `Pid`
+are all zero. A root request with a nonzero `Pid` still succeeds.
+
+Linux omits credentials for `Release` and `ReleaseDir`. Libfuse can also call
+`Unlink` without a caller when cleaning up an open-but-unlinked file. Always
+release resources even when lookup fails. If cleanup needs information from
+the original open, keep it in your per-handle `FuseFileInfo.Context`.
+
+- `Uid` and `Gid` identify the caller. Supplementary groups are omitted.
+  Namespace boundaries can leave IDs unavailable and reported as zero.
+  A successful lookup alone cannot establish authorization.
+- `Pid` identifies the requesting thread on Linux and the process on FreeBSD.
+  IDs can be reused. Applications decide whether to look up a program name.
+- `Umask` is the creation mask when supplied, otherwise zero. The kernel
+  normally applies it before calling the filesystem. Check whether
+  `FuseCapabilities.DontMask` was negotiated before applying a mask yourself.
 
 ## Service lifecycle and unmounting
 

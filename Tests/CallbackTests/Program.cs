@@ -10,12 +10,18 @@ using System.Runtime.Versioning;
 [SupportedOSPlatform("linux")]
 [SupportedOSPlatform("freebsd")]
 #endif
-internal static class Program
+internal static partial class Program
 {
     private static int assertions;
 
-    private static unsafe void Main()
+    private static unsafe void Main(string[] args)
     {
+        if (args is ["--binding", var mode, var version])
+        {
+            CheckBinding(mode, version);
+            return;
+        }
+
         Console.WriteLine($"OS {RuntimeInformation.OSArchitecture}, process {RuntimeInformation.ProcessArchitecture}, pointer size {IntPtr.Size}");
         if (Environment.GetEnvironmentVariable("REQUIRE_I386_ON_X64") == "1")
         {
@@ -62,7 +68,7 @@ internal static class Program
         }
 
         var operations = new TestOperations();
-        var proxy = new FuseOperationProxy(operations, new NullLogger());
+        var proxy = new FuseOperationProxy(operations, new NullLogger(), null);
         Equal(0, Native.InvokeLink(proxy.link), "hard link result");
         Equal("/existing", operations.LinkSource, "hard link source");
         Equal("/new", operations.LinkTarget, "hard link destination");
@@ -88,6 +94,7 @@ internal static class Program
         operations.ThrowOnRename = true;
         Equal(-(int)PosixResult.EACCES, Native.invoke_rename(proxy.rename, 0), "exception translated at native boundary");
 
+        CheckContext();
         CheckMainResults();
         CheckCapabilities();
         CheckInit(new TestOperations());
@@ -129,7 +136,7 @@ internal static class Program
     private static unsafe void CheckFileInfoDispatch()
     {
         using var operations = new TestOperations();
-        var proxy = new FuseOperationProxy(operations, new NullLogger());
+        var proxy = new FuseOperationProxy(operations, new NullLogger(), null);
         var table = new FuseOperations
         {
             getattr = proxy.getattr,
@@ -215,7 +222,7 @@ internal static class Program
         var omit = Native.utime_omit();
         nint[] nanoseconds = [now, omit, 123456789];
         var operations = new TestOperations();
-        var proxy = new FuseOperationProxy(operations, new NullLogger());
+        var proxy = new FuseOperationProxy(operations, new NullLogger(), null);
         var info = new FuseFileInfo();
         var calls = 0;
 
@@ -342,7 +349,7 @@ internal static class Program
     private static unsafe void CheckInit(TestOperations operations)
     {
         var buffer = Enumerable.Repeat((byte)0xA5, checked((int)Native.config_size() + 16)).ToArray();
-        var proxy = new FuseOperationProxy(operations, new NullLogger());
+        var proxy = new FuseOperationProxy(operations, new NullLogger(), null);
         var conn = new FuseConnInfo { max_write = 123 };
         Native.SetCapable(ref conn, (1u << 28) | (1u << 31));
         fixed (byte* bufferPtr = buffer)
@@ -375,6 +382,10 @@ internal static class Program
 
     private static class Native
     {
+        [DllImport("callback_tests", EntryPoint = "context_size", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern nuint ContextSize();
+        [DllImport("callback_tests", EntryPoint = "test_context", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern nint TestContext(int pid, uint uid = 0xF1234567u, uint gid = 0x87654321u);
         [DllImport("callback_tests", EntryPoint = "stat_size", CallingConvention = CallingConvention.Cdecl)]
         internal static extern nuint StatSize();
         [DllImport("callback_tests", EntryPoint = "statvfs_size", CallingConvention = CallingConvention.Cdecl)]
@@ -417,6 +428,7 @@ internal static class Program
 
     private sealed class TestOperations : IFuseOperations
     {
+        public Action? OnCallback;
         public int RenameCalls;
         public int InitCalls;
         public FuseRenameFlags LastFlags;
@@ -451,6 +463,7 @@ internal static class Program
 
         public void Init(ref FuseConnInfo conn, ref FuseConfig config)
         {
+            OnCallback?.Invoke();
             InitCalls++;
             InitialEntryTimeout = config.entry_timeout;
             conn.max_write = 777;
@@ -491,7 +504,7 @@ internal static class Program
         public TimeSpec LastMtime;
         public Dictionary<string, string> Files = new() { ["/from"] = "source", ["/to"] = "destination" };
 
-        public void Dispose() { }
+        public void Dispose() => OnCallback?.Invoke();
         public PosixResult OpenDir(ReadOnlyNativeMemory<byte> path, ref FuseFileInfo info) => PosixResult.ENOSYS;
 
         public long FileSeconds = ModificationSeconds;
@@ -540,6 +553,7 @@ internal static class Program
 
         public PosixResult Link(ReadOnlyNativeMemory<byte> from, ReadOnlyNativeMemory<byte> to)
         {
+            OnCallback?.Invoke();
             LinkSource = FuseHelper.GetString(from);
             LinkTarget = FuseHelper.GetString(to);
             return PosixResult.Success;
@@ -549,7 +563,12 @@ internal static class Program
         public PosixResult RmDir(ReadOnlyNativeMemory<byte> path) => PosixResult.ENOSYS;
         public PosixResult FSync(ReadOnlyNativeMemory<byte> path, bool data, ref FuseFileInfo info) => PosixResult.ENOSYS;
         public PosixResult Unlink(ReadOnlyNativeMemory<byte> path) => PosixResult.ENOSYS;
-        public PosixResult Write(ReadOnlyNativeMemory<byte> path, ReadOnlyNativeMemory<byte> buffer, long position, out int length, ref FuseFileInfo info) { length = 0; return PosixResult.ENOSYS; }
+        public PosixResult Write(ReadOnlyNativeMemory<byte> path, ReadOnlyNativeMemory<byte> buffer, long position, out int length, ref FuseFileInfo info)
+        {
+            OnCallback?.Invoke();
+            length = 0;
+            return PosixResult.ENOSYS;
+        }
         public PosixResult SymLink(ReadOnlyNativeMemory<byte> from, ReadOnlyNativeMemory<byte> to) => PosixResult.ENOSYS;
         public PosixResult Flush(ReadOnlyNativeMemory<byte> path, ref FuseFileInfo info) => PosixResult.ENOSYS;
         public PosixResult Truncate(ReadOnlyNativeMemory<byte> path, long size)

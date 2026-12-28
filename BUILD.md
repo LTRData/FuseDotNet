@@ -40,6 +40,7 @@ The [platform workflow](.github/workflows/platform-tests.yml) adds the following
 
 - Ubuntu 26.04 x64 and ARM64 run both shim suites and the [Linux live tests](Tests/LiveTests/README.md) on .NET 10, .NET 11 and Mono. All three runtimes use the host's libfuse. Live tests check open files after replacement and unlink, direct I/O and shared mappings. CI sets `REQUIRE_DIRECT_IO_MMAP=1` so both mapping modes must run.
 - Linux x64 runs both shim suites against pinned libfuse releases from 3.10.5 through 3.18.2. The matrix covers the bitfield change between 3.14.0 and 3.14.1 and the file handle alignment change in 3.17.
+- Debian 12 and 13 x64 run published .NET 11 and Mono programs with the FUSE runtime packages alone. Run `sh Tests/CallbackTests/runtime.sh` with Docker on Linux x64 to reproduce the [library lookup checks](Tests/CallbackTests/README.md).
 - Each release also supplies the headers for [compile-time layout checks](Tests/CallbackTests/layout32.c) using Linux i386 and ARM32 cross-compilers.
 - [Alpine 3.23](#alpine-musl) runs both shim suites and live mounts on i386 Mono and ARMv7 .NET 10 with musl time64.
 - Debian armhf containers run both [ARM32 suites](#arm32-runtime-checks) under Mono on Debian 11, 12 and 13. Debian 12 and 13 also run .NET 10 and 11. All jobs run [ARM32 live mounts](Tests/LiveTests/README.md#arm32-on-a-64-bit-linux-host) with the host's mount helper and C client.
