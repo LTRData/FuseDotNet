@@ -507,7 +507,8 @@ public readonly struct TimeSpec(long seconds, nint nanoseconds) : IEquatable<Tim
 
     public override int GetHashCode() => HashCode.Combine(tv_sec, tv_nsec);
 
-    public int CompareTo(TimeSpec other) => total_msec.CompareTo(other.total_msec);
+    public int CompareTo(TimeSpec other)
+        => tv_sec != other.tv_sec ? tv_sec.CompareTo(other.tv_sec) : ((long)tv_nsec).CompareTo((long)other.tv_nsec);
 
     public bool Equals(TimeSpec other) => other.tv_sec == tv_sec && other.tv_nsec == tv_nsec;
 

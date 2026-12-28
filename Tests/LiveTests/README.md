@@ -1,7 +1,9 @@
 # Live FUSE tests on Linux and FreeBSD
 
 Each run mounts a test-only MirrorFs subclass in the foreground with a disposable backing
-directory. The C client replaces an open file from outside the mount and unlinks another
+directory. On Linux the client first checks that an unsupported file option fails with
+`EOPNOTSUPP` and that an ordinary open and read still succeed.
+The C client replaces an open file from outside the mount and unlinks another
 through the mount. It verifies the size with `fstat` after each `ftruncate`, reads through
 the unlinked handle and tests a shared mapping with `direct_io` set. On Linux the append
 test interleaves writes through the mount with a write directly to the backing file.

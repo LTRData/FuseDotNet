@@ -164,8 +164,9 @@ public static class FuseHelper
             FileNotFoundException => PosixResult.ENOENT,
             UnauthorizedAccessException => PosixResult.EPERM,
             DirectoryNotFoundException => PosixResult.ENOTDIR,
-            InvalidOperationException => PosixResult.ENOTSUP,
-            NotSupportedException or NotImplementedException => PosixResult.ENOSYS,
+            // ENOSYS can suppress future requests, including all subsequent opens.
+            InvalidOperationException or NotSupportedException => PosixResult.ENOTSUP,
+            NotImplementedException => PosixResult.ENOSYS,
             PathTooLongException => PosixResult.ENAMETOOLONG,
             OutOfMemoryException or InsufficientExecutionStackException or StackOverflowException => PosixResult.ENOMEM,
             ThreadAbortException or ThreadInterruptedException or OperationCanceledException => PosixResult.EINTR,

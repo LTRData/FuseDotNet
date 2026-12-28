@@ -131,7 +131,7 @@ shows one way to keep using the original descriptor after a rename or unlink.
 
 `TimeSpec.tv_sec` is now a `long`. Keep it as a 64-bit value when handling
 timestamps after January 2038. The new `TimeSpec(long seconds, nint nanoseconds)`
-constructor also preserves sub-millisecond precision. The single-argument
+constructor and comparison operators preserve sub-millisecond precision. The single-argument
 constructor taking a single `long` still takes Unix milliseconds. In `UTime`,
 handle each timestamp independently. Check `IsOmit` before converting the time
 and preserve that attribute. `IsPseudoNow` requests the current time.
@@ -172,7 +172,14 @@ the object it referenced.
 The property reads the loaded libfuse package version once. It accounts for the displaced
 bits in 3.14.1–3.16, including `parallel_direct_writes`, and preserves unrecognized native
 bits. Setting an unavailable option throws `NotSupportedException`. Set options before
-allocating an open handle so a failure cannot leak the resource. Use matching headers
+allocating an open handle so a failure cannot leak the resource.
+
+The proxy now translates `NotSupportedException` to `ENOTSUP`. Use this error for
+an unsupported option or operation mode. Reserve `NotImplementedException` or
+`ENOSYS` for a missing operation. On Linux, [returning `ENOSYS` from `Open`](https://github.com/libfuse/libfuse/blob/fuse-3.18.2/include/fuse.h#L455-L459)
+can make the kernel accept the open and skip future calls on that mount.
+
+Use matching headers
 and libraries for native tests. Distributions that change the ABI without changing
 the reported package version need independent verification.
 

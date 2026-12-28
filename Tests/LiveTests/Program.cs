@@ -87,6 +87,12 @@ internal sealed class DirectIoMirror(string root, bool allowMmap) : MirrorFsOper
 
     public new PosixResult Open(ReadOnlyNativeMemory<byte> path, ref FuseFileInfo info)
     {
+        if (path.Span.SequenceEqual("/unsupported"u8))
+        {
+            // Exercise the same exception as a known option on an older libfuse.
+            info.options |= (FuseFileInfoOptions)0x80000000u;
+        }
+
         info.options |= FuseFileInfoOptions.direct_io;
         return base.Open(path, ref info);
     }

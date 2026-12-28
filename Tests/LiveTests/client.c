@@ -105,8 +105,14 @@ static void check_future_open(const char *source, const char *path, int64_t seco
 int main(int argc, char **argv)
 {
     assert(argc == 2);
+#ifdef __linux__
+    // ENOSYS would make Linux report success and suppress future open calls.
+    assert(open("mount/unsupported", O_RDONLY) == -1 && errno == EOPNOTSUPP);
+#endif
     int fd = open("mount/file", O_RDWR);
     assert(fd >= 0);
+    char first;
+    assert(pread(fd, &first, 1, 0) == 1 && first == 'o');
     assert(rename("backing/file", "backing/original") == 0);
     assert(rename("backing/replacement", "backing/file") == 0);
     assert(ftruncate(fd, 3) == 0);

@@ -94,6 +94,7 @@ mkdir mount backing
 for mode in $modes; do
     echo "Live mount ($target, $mode)"
     printf original > backing/file
+    printf seed > backing/unsupported
     printf replacement > backing/replacement
     printf abcdef > backing/unlink
     printf seed > backing/append

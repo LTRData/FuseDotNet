@@ -67,6 +67,11 @@ size_t config_offset(unsigned int index)
     return index < sizeof(offsets) / sizeof(offsets[0]) ? offsets[index] : (size_t)-1;
 }
 
+int invoke_link(int (*callback)(const char *, const char *))
+{
+    return callback("/existing", "/new");
+}
+
 int invoke_rename(int (*callback)(const char *, const char *, unsigned int), unsigned int flags)
 {
     return callback("/from", "/to", flags);

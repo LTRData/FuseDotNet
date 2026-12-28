@@ -52,7 +52,7 @@ internal sealed class FuseOperationProxy(IFuseOperations operations, ILogger log
     {
         try
         {
-            var result = operations.Link(from: FuseHelper.SpanFromIntPtr(path), to: FuseHelper.SpanFromIntPtr(path));
+            var result = operations.Link(from: FuseHelper.SpanFromIntPtr(path), to: FuseHelper.SpanFromIntPtr(target));
             return -result;
         }
         catch (Exception ex)

@@ -56,6 +56,12 @@ internal static class Program
 
         var operations = new TestOperations();
         var proxy = new FuseOperationProxy(operations, new NullLogger());
+        Equal(0, Native.InvokeLink(proxy.link), "hard link result");
+        Equal("/existing", operations.LinkSource, "hard link source");
+        Equal("/new", operations.LinkTarget, "hard link destination");
+        var info = new FuseFileInfo();
+        Equal(-PosixResult.ENOTSUP, proxy.open(0, (nint)(&info)), "unsupported option fails only this open");
+        Equal(PosixResult.ENOSYS, new NotImplementedException().ToPosixResult(), "missing callback remains ENOSYS");
         Equal(0, Native.InvokeStatFs(proxy.statfs), "statfs field offsets and 64-bit block count");
         Equal(-(int)PosixResult.EEXIST, Native.invoke_rename(proxy.rename, 1), "no-replace result");
         Equal("destination", operations.Files["/to"], "no-replace preserves destination");
@@ -187,6 +193,12 @@ internal static class Program
         Equal(Native.timespec_size(), (nuint)Marshal.SizeOf(type), "native timespec size");
         Equal(Native.timespec_offset(0), (nuint)Marshal.OffsetOf(type, FuseFileStat.UsesTime32 ? nameof(TimeSpec32.Seconds) : nameof(TimeSpec.tv_sec)).ToInt32(), "tv_sec offset");
         Equal(Native.timespec_offset(1), (nuint)Marshal.OffsetOf(type, FuseFileStat.UsesTime32 ? nameof(TimeSpec32.Nanoseconds) : nameof(TimeSpec.tv_nsec)).ToInt32(), "tv_nsec offset");
+
+        var first = new TimeSpec(100, 1);
+        var second = new TimeSpec(100, 2);
+        Equal(true, first < second && second > first, "order by nanoseconds within one millisecond");
+        Equal(2, new SortedSet<TimeSpec> { first, second, first }.Count, "ordering agrees with equality");
+        Equal(true, new TimeSpec(long.MinValue, 999999999) < new TimeSpec(long.MaxValue, 0), "order without millisecond overflow");
 
         var current = TimeSpec.Now(out var timestamp);
         Equal(current, timestamp, "current timestamp returned and stored");
@@ -360,6 +372,8 @@ internal static class Program
         internal static extern nuint StatSize();
         [DllImport("callback_tests", EntryPoint = "statvfs_size", CallingConvention = CallingConvention.Cdecl)]
         internal static extern nuint StatVfsSize();
+        [DllImport("callback_tests", EntryPoint = "invoke_link", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int InvokeLink(FuseOperations.fuse_f_link callback);
         [DllImport("callback_tests", EntryPoint = "invoke_statfs", CallingConvention = CallingConvention.Cdecl)]
         internal static extern int InvokeStatFs(FuseOperations.fuse_f_statfs callback);
         [DllImport("callback_tests", EntryPoint = "capability", CallingConvention = CallingConvention.Cdecl)]
@@ -500,7 +514,11 @@ internal static class Program
 
         public PosixResult Read(ReadOnlyNativeMemory<byte> path, NativeMemory<byte> buffer, long position, out int length, ref FuseFileInfo info) { length = 0; return PosixResult.ENOSYS; }
         public PosixResult ReadDir(ReadOnlyNativeMemory<byte> path, out IEnumerable<FuseDirEntry> entries, ref FuseFileInfo info, long offset, FuseReadDirFlags flags) { entries = []; return PosixResult.ENOSYS; }
-        public PosixResult Open(ReadOnlyNativeMemory<byte> path, ref FuseFileInfo info) => PosixResult.ENOSYS;
+        public PosixResult Open(ReadOnlyNativeMemory<byte> path, ref FuseFileInfo info)
+        {
+            info.options |= (FuseFileInfoOptions)0x80000000u;
+            return PosixResult.Success;
+        }
         public PosixResult Access(ReadOnlyNativeMemory<byte> path, PosixAccessMode mask) => PosixResult.ENOSYS;
         public PosixResult StatFs(ReadOnlyNativeMemory<byte> path, out FuseVfsStat stat)
         {
@@ -510,7 +528,15 @@ internal static class Program
         public PosixResult FSyncDir(ReadOnlyNativeMemory<byte> path, bool data, ref FuseFileInfo info) => PosixResult.ENOSYS;
         public PosixResult ReadLink(ReadOnlyNativeMemory<byte> path, NativeMemory<byte> target) => PosixResult.ENOSYS;
         public PosixResult ReleaseDir(ReadOnlyNativeMemory<byte> path, ref FuseFileInfo info) => PosixResult.ENOSYS;
-        public PosixResult Link(ReadOnlyNativeMemory<byte> from, ReadOnlyNativeMemory<byte> to) => PosixResult.ENOSYS;
+        public string LinkSource = "";
+        public string LinkTarget = "";
+
+        public PosixResult Link(ReadOnlyNativeMemory<byte> from, ReadOnlyNativeMemory<byte> to)
+        {
+            LinkSource = FuseHelper.GetString(from);
+            LinkTarget = FuseHelper.GetString(to);
+            return PosixResult.Success;
+        }
         public PosixResult MkDir(ReadOnlyNativeMemory<byte> path, PosixFileMode mode) => PosixResult.ENOSYS;
         public PosixResult Release(ReadOnlyNativeMemory<byte> path, ref FuseFileInfo info) => PosixResult.ENOSYS;
         public PosixResult RmDir(ReadOnlyNativeMemory<byte> path) => PosixResult.ENOSYS;
