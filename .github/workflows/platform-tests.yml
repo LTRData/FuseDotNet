@@ -1,0 +1,520 @@
+name: FUSE platform tests
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    paths:
+      - 'FuseDotNet/**'
+      - 'MirrorFs/**'
+      - 'Tests/**'
+      - 'Directory.Build.props'
+      - '.github/actions/freebsd-arm64-mono/**'
+      - '.github/scripts/*freebsd-arm64-mono.sh'
+      - '.github/scripts/test-alpine.sh'
+      - '.github/workflows/platform-tests.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: Linux shims and live mounts (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-26.04
+            rid: linux-x64
+          - os: ubuntu-26.04-arm
+            rid: linux-arm64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      RID: ${{ matrix.rid }}
+      TEST_TARGET_FRAMEWORK: netstandard2.1
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6.0.0
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+      - name: Install Mono and check FUSE prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y fuse3 libfuse3-dev pkg-config mono-devel
+          uname -a
+          mono --version
+          fusermount3 --version
+          pkg-config --modversion fuse3
+          id -un
+          test -c /dev/fuse && test -r /dev/fuse && test -w /dev/fuse
+      - name: Run callback and open flags tests on .NET
+        run: |
+          for target in net10.0 net11.0; do
+            TEST_TARGET_FRAMEWORK=$target sh Tests/CallbackTests/run.sh
+            TEST_TARGET_FRAMEWORK=$target sh Tests/OpenFlagsTests/run.sh
+          done
+      - &publish-mono-tests
+        name: Publish all three netstandard2.1 test suites for Mono
+        run: sh Tests/publish-mono.sh "$RID"
+      - name: Run callback and open flags tests on Mono
+        run: |
+          for suite in CallbackTests OpenFlagsTests; do
+            TEST_PUBLISH_DIR="Tests/Debug/mono/$suite" sh "Tests/$suite/run.sh"
+          done
+      - name: Run unprivileged live mounts with both direct I/O mapping modes
+        env:
+          REQUIRE_DIRECT_IO_MMAP: '1'
+        run: |
+          # The fusermount3 AppArmor profile allows mounts under the runner's home.
+          export TMPDIR="$HOME"
+          TEST_TARGET_FRAMEWORK=net10.0 sh Tests/LiveTests/run.sh
+          TEST_TARGET_FRAMEWORK=net11.0 sh Tests/LiveTests/run.sh
+          TEST_PUBLISH_DIR=Tests/Debug/mono/LiveTests sh Tests/LiveTests/run.sh
+
+  libfuse:
+    name: libfuse ${{ matrix.version }} (x64 shims, i386 and ARM32 layouts)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - version: '3.10.5'
+            commit: d709c24cbd9e1041264c551c2a4445e654eaf429
+          - version: '3.14.0'
+            commit: 3f65bb699cd2f0afe2b9519c39d29922229f2168
+          - version: '3.14.1'
+            commit: d8d1f84200ca559b202d331ebe001224c2de9be5
+          - version: '3.16.2'
+            commit: 7a92727d97c10290b3501d86a194738973edb61d
+          - version: '3.17.1'
+            commit: 15bb63bbebc7bd11871f60e9c535035e158eb065
+          - version: '3.18.2'
+            commit: 033844748010a3b8265bf1c90b9ae8ffe4cd9ca7
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v7.0.1
+        with:
+          repository: libfuse/libfuse
+          ref: ${{ matrix.commit }}
+          path: libfuse
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6.0.0
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+      - name: Build libfuse without installing it
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y meson ninja-build libudev-dev liburing-dev \
+            gcc-i686-linux-gnu libc6-dev-i386-cross gcc-arm-linux-gnueabihf libc6-dev-armhf-cross
+          meson setup libfuse/build libfuse -Dexamples=false -Dtests=false -Dutils=false -Duseroot=false
+          ninja -C libfuse/build
+          test -f libfuse/build/lib/libfuse3.so
+      - name: Check Linux i386 and ARM32 file information layouts
+        run: |
+          for compiler in i686-linux-gnu-gcc arm-linux-gnueabihf-gcc; do
+            echo "Checking $compiler"
+            "$compiler" -std=gnu11 -Wall -Wextra -Werror -D_FILE_OFFSET_BITS=64 \
+              -Ilibfuse/include -Ilibfuse/build -fsyntax-only Tests/CallbackTests/layout32.c
+          done
+      - name: Run x64 tests with matching libfuse headers and library
+        run: |
+          export FUSE_CFLAGS="-I$PWD/libfuse/include -I$PWD/libfuse/build"
+          export LD_LIBRARY_PATH="$PWD/libfuse/build/lib"
+          for target in net10.0 net11.0; do
+            TEST_TARGET_FRAMEWORK=$target sh Tests/CallbackTests/run.sh
+            TEST_TARGET_FRAMEWORK=$target sh Tests/OpenFlagsTests/run.sh
+          done
+
+  mono:
+    name: ${{ matrix.name || 'i386 Mono on x64' }} (Debian ${{ matrix.debian }}, time${{ matrix.time_bits }})
+    runs-on: ${{ matrix.runner || 'ubuntu-24.04' }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # libfuse 3.10.3 and 3.14.0 cannot negotiate shared direct I/O mappings.
+          - arch: armhf
+            name: ARM32 Mono on ARM64
+            runner: ubuntu-24.04-arm
+            debian: bullseye
+            time_bits: 32
+            require_mmap: '0'
+          - arch: armhf
+            name: ARM32 Mono via QEMU on x64
+            runner: ubuntu-24.04
+            debian: bullseye
+            time_bits: 32
+            require_mmap: '0'
+          # Mono and .NET share the packaged libfuse and a private build for the other time ABI.
+          - arch: armhf
+            name: ARM32 Mono and .NET on ARM64
+            runner: ubuntu-24.04-arm
+            debian: bookworm
+            time_bits: 32
+            dotnet_libraries: &bookworm-armhf-libraries libstdc++6 zlib1g libgssapi-krb5-2 libicu72 libssl3
+            require_mmap: '0'
+          - arch: armhf
+            name: ARM32 Mono and .NET on ARM64
+            runner: ubuntu-24.04-arm
+            debian: bookworm
+            time_bits: 64
+            private_libfuse: true
+            dotnet_libraries: *bookworm-armhf-libraries
+            require_mmap: '1'
+          - arch: armhf
+            name: ARM32 Mono and .NET on ARM64
+            runner: ubuntu-24.04-arm
+            debian: trixie
+            time_bits: 64
+            dotnet_libraries: &trixie-armhf-libraries libstdc++6 zlib1g libgssapi-krb5-2 libicu76 libssl3t64
+            require_mmap: '1'
+          - arch: armhf
+            name: ARM32 Mono and .NET on ARM64
+            runner: ubuntu-24.04-arm
+            debian: trixie
+            time_bits: 32
+            private_libfuse: true
+            dotnet_libraries: *trixie-armhf-libraries
+            require_mmap: '1'
+          - arch: i386
+            debian: bullseye
+            time_bits: 32
+            require_mmap: '0'
+          - arch: i386
+            debian: bookworm
+            time_bits: 32
+            require_mmap: '0'
+          - arch: i386
+            debian: trixie
+            time_bits: 32
+            require_mmap: '1'
+          # Debian 12 and 13 also support a private time64 build on i386.
+          - arch: i386
+            debian: bookworm
+            time_bits: 64
+            private_libfuse: true
+            require_mmap: '1'
+          - arch: i386
+            debian: trixie
+            time_bits: 64
+            private_libfuse: true
+            require_mmap: '1'
+    env:
+      ARCH: ${{ matrix.arch }}
+      IMAGE: debian:${{ matrix.debian }}-slim
+      DOTNET_LIBRARIES: ${{ matrix.dotnet_libraries }}
+      TEST_TARGET_FRAMEWORK: netstandard2.1
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v7.0.1
+        if: matrix.private_libfuse
+        with:
+          repository: libfuse/libfuse
+          ref: db2a1652f0351162a4f39d9f15f1e8ff036f7a6a # 3.17.2
+          path: libfuse
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6.0.0
+        with:
+          dotnet-version: 11.0.x
+      - name: Select the Mono target and expected native ABI
+        run: |
+          if [ "$ARCH" = armhf ]; then
+            echo "RID=linux-arm"
+            echo "PLATFORM=linux/arm/v7"
+            echo "ARM32_TIME_BITS=${{ matrix.time_bits }}"
+            echo "MONO_ARMHF_PATH=$RUNNER_TEMP/mono-$ARCH"
+          else
+            echo "RID=linux-x86"
+            echo "PLATFORM=linux/386"
+            echo "I386_TIME_BITS=${{ matrix.time_bits }}"
+            echo "REQUIRE_I386_ON_X64=1"
+            echo "MONO_I386_PATH=$RUNNER_TEMP/mono-$ARCH"
+          fi >> "$GITHUB_ENV"
+      - *publish-mono-tests
+      - name: Publish self-contained ARM32 .NET tests
+        if: matrix.dotnet_libraries
+        run: |
+          for framework in net10.0 net11.0; do
+            for suite in CallbackTests OpenFlagsTests LiveTests; do
+              dotnet publish "Tests/$suite/FuseDotNet.$suite.csproj" -c Debug -f "$framework" \
+                -p:TargetFrameworks="$framework" -r linux-arm --self-contained \
+                -o "Tests/Debug/arm/$framework/$suite"
+            done
+          done
+      - &prepare-host-fuse
+        name: Prepare host FUSE and enable QEMU if needed
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y fuse3
+          uname -a
+          fusermount3 --version
+          id -un
+          test -c /dev/fuse && test -r /dev/fuse && test -w /dev/fuse
+          if [ -z "${ARM32_TIME_BITS:-}" ]; then exit 0; fi
+          docker pull --platform linux/arm/v7 "$IMAGE"
+          # x64 always needs QEMU and DllMap, even if Docker already emulates ARM.
+          if [ "$RUNNER_ARCH" = ARM64 ] && docker run --rm --platform linux/arm/v7 "$IMAGE" /bin/true; then
+            echo "Runner already supports ARMv7 execution"
+          else
+            echo "Enabling QEMU for ARMv7 execution"
+            sudo apt-get install -y qemu-user-static
+            rule=/usr/lib/binfmt.d/qemu-arm.conf
+            # Ubuntu ships the ARM rule disabled on ARM64 hosts.
+            if [ ! -f "$rule" ]; then
+              rule=/usr/share/doc/qemu-user-static/qemu-arm.conf
+            fi
+            sudo /usr/lib/systemd/systemd-binfmt "$rule"
+            docker run --rm --platform linux/arm/v7 "$IMAGE" /bin/true
+            echo "QEMU_ARM=/usr/bin/qemu-arm-static" >> "$GITHUB_ENV"
+          fi
+      - name: Export the Debian Mono runtime and run the 32-bit shims
+        run: |
+          mkdir -p "$RUNNER_TEMP/mono-$ARCH" libfuse
+          docker run --rm -i --platform "$PLATFORM" -v "$GITHUB_WORKSPACE/Tests:/src/Tests:ro" -w /work \
+            -v "$GITHUB_WORKSPACE/libfuse:/src/libfuse:ro" -v "$RUNNER_TEMP/mono-$ARCH:/mono" \
+            -e ARCH -e TEST_TARGET_FRAMEWORK -e DOTNET_LIBRARIES -e REQUIRE_I386_ON_X64 \
+            -e I386_TIME_BITS -e ARM32_TIME_BITS -e QEMU_ARM \
+            "$IMAGE" sh -eu <<'DEBIAN'
+          test "$(dpkg --print-architecture)" = "$ARCH"
+          getconf GNU_LIBC_VERSION
+          . /etc/os-release
+          if [ "$VERSION_CODENAME" = bullseye ]; then
+            # Debian 11's security packages have moved to the signed archive.
+            printf '%s\n' 'deb http://archive.debian.org/debian bullseye main' \
+              'deb http://archive.debian.org/debian-security bullseye-security main' >/etc/apt/sources.list
+            export REQUIRE_LEGACY_GLIBC=1
+            if [ "$ARCH" = armhf ] && [ -n "${QEMU_ARM:-}" ]; then
+              # QEMU user mode cannot trace guest syscalls with ptrace.
+              export TEST_TIME64_ENOSYS=dllmap
+            else
+              export TEST_TIME64_ENOSYS=1
+            fi
+          fi
+          apt-get update
+          apt-get install -y --no-install-recommends gcc libc6-dev pkg-config \
+            mono-runtime libmono-system-core4.0-cil libmono-system-numerics4.0-cil ${DOTNET_LIBRARIES:-}
+          if [ "${TEST_TIME64_ENOSYS:-0}" = 1 ]; then
+            apt-get install -y --no-install-recommends strace
+          fi
+          mono --version
+          multiarch=$(gcc -print-multiarch)
+          # Match the shims to the selected libfuse even when the compiler defaults differ.
+          time_flags="-U_TIME_BITS -D_TIME_BITS=${{ matrix.time_bits }}"
+          if [ "${{ matrix.private_libfuse }}" = true ]; then
+            apt-get install -y --no-install-recommends meson ninja-build
+            CFLAGS="-D_FILE_OFFSET_BITS=64 $time_flags" meson setup build /src/libfuse \
+              --prefix=/usr -Dexamples=false -Dtests=false -Dutils=false -Duseroot=false
+            ninja -C build
+            headers="-I/src/libfuse/include -I$PWD/build"
+            export LD_LIBRARY_PATH="$PWD/build/lib"
+            fuse="$LD_LIBRARY_PATH/libfuse3.so"
+          else
+            apt-get install -y --no-install-recommends fuse3 libfuse3-dev
+            pkg-config --modversion fuse3
+            headers=$(pkg-config --cflags fuse3)
+            fuse="/usr/lib/$multiarch/libfuse3.so"
+          fi
+          export FUSE_CFLAGS="$headers $time_flags"
+
+          # Export a private runtime for the unprivileged server on the host.
+          mkdir -p /mono/bin /mono/etc/mono /mono/lib/mono/4.5/Facades
+          cp /usr/bin/mono-sgen /mono/bin/
+          cp -L /lib/"$multiarch"/*.so.* /mono/lib/
+          if [ ! /lib -ef /usr/lib ]; then
+            cp -L /usr/lib/"$multiarch"/*.so.* /mono/lib/
+          fi
+          cp -L "$fuse" /usr/lib/libmono-native.so /mono/lib/
+          cp -L /usr/lib/mono/4.5/*.dll /mono/lib/mono/4.5/
+          # Resolve Mono's native helpers through the private loader's library path.
+          sed 's|\$mono_libdir/||g' /etc/mono/config > /mono/etc/mono/config
+          # Share the .NET Standard facade between the container and the host server.
+          install -d -m 700 -o _apt /var/tmp/mono-facade
+          export MONO_PATH=/mono/lib/mono/4.5/Facades
+          (
+            cd /var/tmp/mono-facade
+            apt-get download mono-devel
+            dpkg-deb --fsys-tarfile mono-devel*.deb | tar -xOf - ./usr/lib/mono/4.5/Facades/netstandard.dll \
+              > "$MONO_PATH/netstandard.dll"
+          )
+
+          cp -R /src/Tests .
+          for suite in CallbackTests OpenFlagsTests; do
+            TEST_PUBLISH_DIR="Tests/Debug/mono/$suite" sh "Tests/$suite/run.sh"
+          done
+          if [ -n "${DOTNET_LIBRARIES:-}" ]; then
+            sh Tests/run-arm32-dotnet.sh CallbackTests OpenFlagsTests
+          fi
+          DEBIAN
+      - name: Run unprivileged Mono live mounts with the host client
+        env:
+          REQUIRE_DIRECT_IO_MMAP: ${{ matrix.require_mmap }}
+        run: |
+          export TMPDIR="$HOME"
+          TEST_PUBLISH_DIR=Tests/Debug/mono/LiveTests sh Tests/LiveTests/run.sh
+      - name: Run unprivileged ARM32 .NET live mounts with the same libfuse as Mono
+        if: matrix.dotnet_libraries
+        env:
+          REQUIRE_DIRECT_IO_MMAP: ${{ matrix.require_mmap }}
+        run: |
+          export TMPDIR="$HOME" ARMHF_LIBRARY_PATH="$MONO_ARMHF_PATH/lib"
+          sh Tests/run-arm32-dotnet.sh LiveTests
+
+  musl:
+    name: Alpine musl time64 (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: i386 Mono
+            runner: ubuntu-24.04
+            platform: linux/386
+            target: netstandard2.1
+            publish: Tests/Debug/mono
+          - name: ARM32 .NET 10
+            runner: ubuntu-24.04-arm
+            platform: linux/arm/v7
+            target: net10.0
+            publish: Tests/Debug/musl
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    env:
+      IMAGE: alpine:3.23
+      PLATFORM: ${{ matrix.platform }}
+      TEST_TARGET_FRAMEWORK: ${{ matrix.target }}
+      PUBLISH_DIR: ${{ matrix.publish }}
+      REQUIRE_MUSL_TIME64: '1'
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6.0.0
+        with:
+          dotnet-version: 11.0.x
+      - name: Publish for the Alpine runtime
+        run: |
+          if [ "$PLATFORM" = linux/386 ]; then
+            echo "REQUIRE_I386_ON_X64=1" >> "$GITHUB_ENV"
+            echo "I386_TIME_BITS=64" >> "$GITHUB_ENV"
+            echo "MONO_I386_PATH=$RUNNER_TEMP/alpine" >> "$GITHUB_ENV"
+            sh Tests/publish-mono.sh linux-x86
+          else
+            echo "ARM32_TIME_BITS=64" >> "$GITHUB_ENV"
+            echo "ARMHF_LIBRARY_PATH=$RUNNER_TEMP/alpine/lib" >> "$GITHUB_ENV"
+            for suite in CallbackTests OpenFlagsTests LiveTests; do
+              dotnet publish "Tests/$suite/FuseDotNet.$suite.csproj" -c Debug -f net10.0 \
+                -p:TargetFrameworks=net10.0 -r linux-musl-arm --self-contained false \
+                -p:UseAppHost=false -o "$PUBLISH_DIR/$suite"
+            done
+          fi
+      - *prepare-host-fuse
+      - name: Run both shims in Alpine and export the server runtime
+        run: |
+          mkdir -p "$RUNNER_TEMP/alpine"
+          docker run --rm -i --platform "$PLATFORM" -w /work \
+            -v "$GITHUB_WORKSPACE/Tests:/src/Tests:ro" -v "$RUNNER_TEMP/alpine:/export" \
+            -e TEST_TARGET_FRAMEWORK -e PUBLISH_DIR -e REQUIRE_MUSL_TIME64 \
+            -e REQUIRE_I386_ON_X64 -e I386_TIME_BITS -e ARM32_TIME_BITS \
+            "$IMAGE" sh -eu < .github/scripts/test-alpine.sh
+      - name: Run unprivileged musl live mounts with the host client
+        env:
+          REQUIRE_DIRECT_IO_MMAP: '1'
+        run: TMPDIR="$HOME" TEST_PUBLISH_DIR="$PUBLISH_DIR/LiveTests" sh Tests/LiveTests/run.sh
+
+  freebsd:
+    name: FreeBSD 15 ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            name: x64 shims and live mounts (.NET 10 and Mono)
+            mono: mono6.8
+          - arch: aarch64
+            name: ARM64 shims and live mounts (.NET 10 and cached Mono)
+    # The VM action recommends an x64 host for its emulated aarch64 guest.
+    runs-on: ubuntu-24.04
+    timeout-minutes: ${{ matrix.arch == 'aarch64' && 60 || 30 }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6.0.0
+        if: matrix.arch == 'aarch64'
+        with:
+          dotnet-version: 10.0.x
+      - name: Publish .NET 10 tests for FreeBSD ARM64 on the host
+        if: matrix.arch == 'aarch64'
+        run: |
+          export LocalNuGetPath="$RUNNER_TEMP/dotnet-packages"
+          mkdir -p "$LocalNuGetPath"
+          for suite in CallbackTests OpenFlagsTests LiveTests; do
+            dotnet publish "Tests/$suite/FuseDotNet.$suite.csproj" -c Debug -f net10.0 \
+              -p:TargetFrameworks=net10.0 -r freebsd-arm64 --self-contained false \
+              -p:UseAppHost=false -o "Tests/Debug/freebsd-arm64/$suite"
+          done
+      - name: Prepare FreeBSD ARM64 Mono tests if cached
+        if: matrix.arch == 'aarch64'
+        id: runtime
+        uses: ./.github/actions/freebsd-arm64-mono
+      - name: Report missing FreeBSD ARM64 Mono runtime
+        if: matrix.arch == 'aarch64' && steps.runtime.outputs.cache-hit != 'true'
+        run: |
+          echo 'FreeBSD ARM64 Mono tests skipped because the runtime was not cached. Run **FreeBSD ARM64 Mono experiment** on the default branch to rebuild it.' >> "$GITHUB_STEP_SUMMARY"
+      - uses: vmactions/freebsd-vm@ce0e1b31d546d0c27ad43c9ec18f10bca2487915 # v1.6.1
+        with:
+          release: '15.2'
+          arch: ${{ matrix.arch }}
+          copyback: false
+          prepare: |
+            set -eu
+            # The quarterly repository still ships .NET 9.
+            mkdir -p /usr/local/etc/pkg/repos
+            echo 'FreeBSD-ports: { url: "pkg+https://pkg.FreeBSD.org/${ABI}/latest" }' > /usr/local/etc/pkg/repos/FreeBSD.conf
+            # Only amd64 has mono6.8. The default Mono 5.20 lacks .NET Standard 2.1.
+            pkg install -y dotnet fusefs-libs3 pkgconf ${{ matrix.mono }}
+          run: |
+            set -eu
+            uname -a
+            arch=$(uname -p)
+            test "$arch" = "${{ matrix.arch }}"
+            dotnet --info
+            pkg-config --modversion fuse3
+            if [ "$arch" = amd64 ]; then
+              mono --version
+              sh Tests/publish-mono.sh freebsd-x64
+            fi
+            run_suite() {
+              echo "Running $1 on FreeBSD $arch"
+              if [ "$arch" = aarch64 ]; then
+                TEST_TARGET_FRAMEWORK=net10.0 TEST_PUBLISH_DIR="Tests/Debug/freebsd-arm64/$1" sh "Tests/$1/run.sh"
+              else
+                TEST_TARGET_FRAMEWORK=net10.0 sh "Tests/$1/run.sh"
+                TEST_TARGET_FRAMEWORK=netstandard2.1 TEST_PUBLISH_DIR="Tests/Debug/mono/$1" sh "Tests/$1/run.sh"
+              fi
+            }
+            run_suite CallbackTests
+            run_suite OpenFlagsTests
+            kldload -n fusefs
+            test -c /dev/fuse
+            run_suite LiveTests
+      - name: Run FreeBSD ARM64 shims and live mount on cached Mono
+        if: steps.runtime.outputs.cache-hit == 'true'
+        shell: freebsd {0}
+        run: |
+          set -eu
+          pkg install -y libinotify gettext-runtime
+          sh .github/scripts/test-freebsd-arm64-mono.sh

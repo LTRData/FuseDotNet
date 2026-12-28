@@ -1,0 +1,34 @@
+name: Prepare FreeBSD ARM64 Mono tests
+description: Restore the staged runtime and publish fresh test assemblies on the host.
+inputs:
+  publish-on-miss:
+    description: Publish tests even when the manual workflow still needs to build Mono.
+    default: 'false'
+outputs:
+  cache-hit:
+    description: Whether the exact runtime was restored.
+    value: ${{ steps.restore.outputs.cache-hit }}
+  cache-primary-key:
+    description: Key for the manual workflow to save a newly built runtime.
+    value: ${{ steps.restore.outputs.cache-primary-key }}
+  ports-revision:
+    description: FreeBSD ports revision used for the cache key and source download.
+    value: ${{ steps.ports.outputs.revision }}
+runs:
+  using: composite
+  steps:
+    - id: ports
+      shell: bash
+      run: echo "revision=192f5b1a6e248afc36b36b54edff5a02c4f7e420" >> "$GITHUB_OUTPUT"
+    - id: restore
+      uses: actions/cache/restore@v5
+      with:
+        path: Tests/Debug/freebsd-arm64-mono.tar
+        key: mono-freebsd-15.2-aarch64-${{ steps.ports.outputs.revision }}-${{ hashFiles('.github/scripts/freebsd-arm64-mono.sh') }}
+    - name: Publish all three netstandard2.1 suites on the host
+      if: steps.restore.outputs.cache-hit == 'true' || inputs.publish-on-miss == 'true'
+      shell: bash
+      run: |
+        export LocalNuGetPath="$RUNNER_TEMP/mono-packages"
+        mkdir -p "$LocalNuGetPath"
+        sh Tests/publish-mono.sh freebsd-arm64

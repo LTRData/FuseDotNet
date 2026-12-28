@@ -1,5 +1,6 @@
 using FuseDotNet.Extensions;
 using FuseDotNet.Logging;
+using FuseDotNet.Native;
 using System;
 using System.Buffers;
 using System.Runtime.Versioning;
@@ -51,7 +52,7 @@ internal sealed class FuseOperationProxy(IFuseOperations operations, ILogger log
     {
         try
         {
-            var result = operations.Link(from: FuseHelper.SpanFromIntPtr(path), to: FuseHelper.SpanFromIntPtr(path));
+            var result = operations.Link(from: FuseHelper.SpanFromIntPtr(path), to: FuseHelper.SpanFromIntPtr(target));
             return -result;
         }
         catch (Exception ex)
@@ -75,39 +76,51 @@ internal sealed class FuseOperationProxy(IFuseOperations operations, ILogger log
         }
     }
 
-    internal int chmod(nint path, PosixFileMode mode)
+    internal unsafe int chmod(nint path, PosixFileMode mode, nint fileInfo)
     {
         try
         {
-            var result = operations.ChMod(FuseHelper.SpanFromIntPtr(path), mode);
+            FuseFileInfo scratch;
+            using var info = new FileInfoView(fileInfo, &scratch);
+            var name = FuseHelper.SpanFromIntPtr(path);
+            var result = fileInfo == 0
+                ? operations.ChMod(name, mode)
+                : operations.ChMod(name, mode, ref info.Required);
             return -result;
         }
         catch (Exception ex)
         {
-            logger.Error($"mkdir(): {ex}");
+            logger.Error($"chmod(): {ex}");
             return -ex.ToPosixResult();
         }
     }
 
-    internal int chown(nint path, int uid, int gid)
+    internal unsafe int chown(nint path, int uid, int gid, nint fileInfo)
     {
         try
         {
-            var result = operations.ChOwn(FuseHelper.SpanFromIntPtr(path), uid, gid);
+            FuseFileInfo scratch;
+            using var info = new FileInfoView(fileInfo, &scratch);
+            var name = FuseHelper.SpanFromIntPtr(path);
+            var result = fileInfo == 0
+                ? operations.ChOwn(name, uid, gid)
+                : operations.ChOwn(name, uid, gid, ref info.Required);
             return -result;
         }
         catch (Exception ex)
         {
-            logger.Error($"mkdir(): {ex}");
+            logger.Error($"chown(): {ex}");
             return -ex.ToPosixResult();
         }
     }
 
-    internal int flush(nint path, ref FuseFileInfo fileInfo)
+    internal unsafe int flush(nint path, nint fileInfo)
     {
         try
         {
-            var result = operations.Flush(FuseHelper.SpanFromIntPtr(path), ref fileInfo);
+            FuseFileInfo scratch;
+            using var info = new FileInfoView(fileInfo, &scratch);
+            var result = operations.Flush(FuseHelper.SpanFromIntPtr(path), ref info.Required);
             return -result;
         }
         catch (Exception ex)
@@ -117,11 +130,13 @@ internal sealed class FuseOperationProxy(IFuseOperations operations, ILogger log
         }
     }
 
-    internal int write(nint path, nint buffer, nint size, long position, ref FuseFileInfo fileInfo)
+    internal unsafe int write(nint path, nint buffer, nint size, long position, nint fileInfo)
     {
         try
         {
-            var result = operations.Write(FuseHelper.SpanFromIntPtr(path), new(buffer, (int)size), position, out var writtenLength, ref fileInfo);
+            FuseFileInfo scratch;
+            using var info = new FileInfoView(fileInfo, &scratch);
+            var result = operations.Write(FuseHelper.SpanFromIntPtr(path), new(buffer, (int)size), position, out var writtenLength, ref info.Required);
             if (result == PosixResult.Success)
             {
                 return writtenLength;
@@ -150,11 +165,13 @@ internal sealed class FuseOperationProxy(IFuseOperations operations, ILogger log
         }
     }
 
-    internal int ioctl(nint path, int cmd, nint arg, ref FuseFileInfo fileInfo, FuseIoctlFlags flags, nint data)
+    internal unsafe int ioctl(nint path, int cmd, nint arg, nint fileInfo, FuseIoctlFlags flags, nint data)
     {
         try
         {
-            var result = operations.IoCtl(FuseHelper.SpanFromIntPtr(path), cmd, arg, ref fileInfo, flags, data);
+            FuseFileInfo scratch;
+            using var info = new FileInfoView(fileInfo, &scratch);
+            var result = operations.IoCtl(FuseHelper.SpanFromIntPtr(path), cmd, arg, ref info.Required, flags, data);
             return -result;
         }
         catch (Exception ex)
@@ -164,12 +181,31 @@ internal sealed class FuseOperationProxy(IFuseOperations operations, ILogger log
         }
     }
 
-    internal unsafe int utimens(nint path, nint timespec, ref FuseFileInfo fileInfo)
+    internal unsafe int utimens(nint path, nint timespec, nint fileInfo)
     {
         try
         {
-            var ts = (TimeSpec*)timespec;
-            var result = operations.UTime(FuseHelper.SpanFromIntPtr(path), atime: ts[0], mtime: ts[1], ref fileInfo);
+            FuseFileInfo scratch;
+            using var info = new FileInfoView(fileInfo, &scratch);
+            TimeSpec atime;
+            TimeSpec mtime;
+            if (sizeof(nint) == 4 && FuseFileStat.UsesTime32)
+            {
+                var times = (TimeSpec32*)timespec;
+                atime = times[0].ToTimeSpec();
+                mtime = times[1].ToTimeSpec();
+            }
+            else
+            {
+                var times = (TimeSpec*)timespec;
+                atime = times[0];
+                mtime = times[1];
+            }
+
+            var name = FuseHelper.SpanFromIntPtr(path);
+            var result = fileInfo == 0
+                ? operations.UTime(name, atime, mtime)
+                : operations.UTime(name, atime, mtime, ref info.Required);
             return -result;
         }
         catch (Exception ex)
@@ -179,11 +215,13 @@ internal sealed class FuseOperationProxy(IFuseOperations operations, ILogger log
         }
     }
 
-    internal int create(nint path, int mode, ref FuseFileInfo fileInfo)
+    internal unsafe int create(nint path, int mode, nint fileInfo)
     {
         try
         {
-            var result = operations.Create(FuseHelper.SpanFromIntPtr(path), mode, ref fileInfo);
+            FuseFileInfo scratch;
+            using var info = new FileInfoView(fileInfo, &scratch);
+            var result = operations.Create(FuseHelper.SpanFromIntPtr(path), mode, ref info.Required);
             return -result;
         }
         catch (Exception ex)
@@ -216,22 +254,7 @@ internal sealed class FuseOperationProxy(IFuseOperations operations, ILogger log
                 return -PosixResult.EINVAL;
             }
 
-            PosixResult result;
-
-            if (operations is IFuseRenameWithFlags renameOperations)
-            {
-                result = renameOperations.Rename(FuseHelper.SpanFromIntPtr(path), FuseHelper.SpanFromIntPtr(target), flags);
-            }
-            else if (flags == FuseRenameFlags.None)
-            {
-                result = operations.Rename(FuseHelper.SpanFromIntPtr(path), FuseHelper.SpanFromIntPtr(target));
-            }
-            else
-            {
-                return -PosixResult.EINVAL;
-            }
-
-            return -result;
+            return -operations.Rename(FuseHelper.SpanFromIntPtr(path), FuseHelper.SpanFromIntPtr(target), flags);
         }
         catch (Exception ex)
         {
@@ -254,11 +277,16 @@ internal sealed class FuseOperationProxy(IFuseOperations operations, ILogger log
         }
     }
 
-    internal int truncate(nint path, long size)
+    internal unsafe int truncate(nint path, long size, nint fileInfo)
     {
         try
         {
-            var result = operations.Truncate(FuseHelper.SpanFromIntPtr(path), size);
+            FuseFileInfo scratch;
+            using var info = new FileInfoView(fileInfo, &scratch);
+            var name = FuseHelper.SpanFromIntPtr(path);
+            var result = fileInfo == 0
+                ? operations.Truncate(name, size)
+                : operations.Truncate(name, size, ref info.Required);
             return -result;
         }
         catch (Exception ex)
@@ -268,11 +296,13 @@ internal sealed class FuseOperationProxy(IFuseOperations operations, ILogger log
         }
     }
 
-    internal int open(nint path, ref FuseFileInfo fileInfo)
+    internal unsafe int open(nint path, nint fileInfo)
     {
         try
         {
-            var result = operations.Open(FuseHelper.SpanFromIntPtr(path), ref fileInfo);
+            FuseFileInfo scratch;
+            using var info = new FileInfoView(fileInfo, &scratch);
+            var result = operations.Open(FuseHelper.SpanFromIntPtr(path), ref info.Required);
             return -result;
         }
         catch (Exception ex)
@@ -282,11 +312,13 @@ internal sealed class FuseOperationProxy(IFuseOperations operations, ILogger log
         }
     }
 
-    internal int opendir(nint path, ref FuseFileInfo fileInfo)
+    internal unsafe int opendir(nint path, nint fileInfo)
     {
         try
         {
-            var result = operations.OpenDir(FuseHelper.SpanFromIntPtr(path), ref fileInfo);
+            FuseFileInfo scratch;
+            using var info = new FileInfoView(fileInfo, &scratch);
+            var result = operations.OpenDir(FuseHelper.SpanFromIntPtr(path), ref info.Required);
             return -result;
         }
         catch (Exception ex)
@@ -296,11 +328,13 @@ internal sealed class FuseOperationProxy(IFuseOperations operations, ILogger log
         }
     }
 
-    internal int fsync(nint path, int datasync, ref FuseFileInfo fileInfo)
+    internal unsafe int fsync(nint path, int datasync, nint fileInfo)
     {
         try
         {
-            var result = operations.FSync(FuseHelper.SpanFromIntPtr(path), datasync != 0, ref fileInfo);
+            FuseFileInfo scratch;
+            using var info = new FileInfoView(fileInfo, &scratch);
+            var result = operations.FSync(FuseHelper.SpanFromIntPtr(path), datasync != 0, ref info.Required);
             return -result;
         }
         catch (Exception ex)
@@ -310,11 +344,13 @@ internal sealed class FuseOperationProxy(IFuseOperations operations, ILogger log
         }
     }
 
-    internal int release(nint path, ref FuseFileInfo fileInfo)
+    internal unsafe int release(nint path, nint fileInfo)
     {
         try
         {
-            var result = operations.Release(FuseHelper.SpanFromIntPtr(path), ref fileInfo);
+            FuseFileInfo scratch;
+            using var info = new FileInfoView(fileInfo, &scratch);
+            var result = operations.Release(FuseHelper.SpanFromIntPtr(path), ref info.Required);
             return -result;
         }
         catch (Exception ex)
@@ -324,11 +360,13 @@ internal sealed class FuseOperationProxy(IFuseOperations operations, ILogger log
         }
     }
 
-    internal int releasedir(nint path, ref FuseFileInfo fileInfo)
+    internal unsafe int releasedir(nint path, nint fileInfo)
     {
         try
         {
-            var result = operations.ReleaseDir(FuseHelper.SpanFromIntPtr(path), ref fileInfo);
+            FuseFileInfo scratch;
+            using var info = new FileInfoView(fileInfo, &scratch);
+            var result = operations.ReleaseDir(FuseHelper.SpanFromIntPtr(path), ref info.Required);
             return -result;
         }
         catch (Exception ex)
@@ -342,20 +380,12 @@ internal sealed class FuseOperationProxy(IFuseOperations operations, ILogger log
     {
         try
         {
-            if (operations is IFuseInitWithConfig initOperations)
+            if (config == 0)
             {
-                if (config == 0)
-                {
-                    throw new ArgumentException("Missing FUSE configuration", nameof(config));
-                }
-
-                initOperations.Init(ref fuse_conn_info, ref *(FuseConfig*)config);
-            }
-            else
-            {
-                operations.Init(ref fuse_conn_info);
+                throw new ArgumentException("Missing FUSE configuration", nameof(config));
             }
 
+            operations.Init(ref fuse_conn_info, ref *(FuseConfig*)config);
             return 0;
         }
         catch (Exception ex)
@@ -379,11 +409,13 @@ internal sealed class FuseOperationProxy(IFuseOperations operations, ILogger log
         }
     }
 
-    internal int fallocate(nint path, FuseAllocateMode mode, long offset, long length, ref FuseFileInfo fileInfo)
+    internal unsafe int fallocate(nint path, FuseAllocateMode mode, long offset, long length, nint fileInfo)
     {
         try
         {
-            var result = operations.FAllocate(FuseHelper.SpanFromIntPtr(path), mode, offset, length, ref fileInfo);
+            FuseFileInfo scratch;
+            using var info = new FileInfoView(fileInfo, &scratch);
+            var result = operations.FAllocate(FuseHelper.SpanFromIntPtr(path), mode, offset, length, ref info.Required);
             return -result;
         }
         catch (Exception ex)
@@ -405,11 +437,13 @@ internal sealed class FuseOperationProxy(IFuseOperations operations, ILogger log
         }
     }
 
-    internal int fsyncdir(nint path, int datasync, ref FuseFileInfo fileInfo)
+    internal unsafe int fsyncdir(nint path, int datasync, nint fileInfo)
     {
         try
         {
-            var result = operations.FSyncDir(FuseHelper.SpanFromIntPtr(path), datasync != 0, ref fileInfo);
+            FuseFileInfo scratch;
+            using var info = new FileInfoView(fileInfo, &scratch);
+            var result = operations.FSyncDir(FuseHelper.SpanFromIntPtr(path), datasync != 0, ref info.Required);
             return -result;
         }
         catch (Exception ex)
@@ -434,12 +468,21 @@ internal sealed class FuseOperationProxy(IFuseOperations operations, ILogger log
         }
     }
 
-    internal int getattr(nint path, nint statptr, ref FuseFileInfo fileInfo)
+    internal unsafe int getattr(nint path, nint statptr, nint fileInfo)
     {
         try
         {
-            var result = operations.GetAttr(FuseHelper.SpanFromIntPtr(path), out var stat, ref fileInfo);
-            stat.MarshalToNative(statptr);
+            FuseFileInfo scratch;
+            using var info = new FileInfoView(fileInfo, &scratch);
+            var name = FuseHelper.SpanFromIntPtr(path);
+            var result = fileInfo == 0
+                ? operations.GetAttr(name, out var stat)
+                : operations.GetAttr(name, out stat, ref info.Required);
+            if (result == PosixResult.Success)
+            {
+                stat.MarshalToNative(statptr);
+            }
+
             return -result;
         }
         catch (Exception ex)
@@ -449,13 +492,15 @@ internal sealed class FuseOperationProxy(IFuseOperations operations, ILogger log
         }
     }
 
-    internal unsafe int readdir(nint path, nint buf, nint fuse_fill_dir_t, long offset, ref FuseFileInfo fileInfo, FuseReadDirFlags flags)
+    internal unsafe int readdir(nint path, nint buf, nint fuse_fill_dir_t, long offset, nint fileInfo, FuseReadDirFlags flags)
     {
         try
         {
+            FuseFileInfo scratch;
+            using var info = new FileInfoView(fileInfo, &scratch);
             var pathPtr = FuseHelper.SpanFromIntPtr(path);
 
-            var result = operations.ReadDir(pathPtr, out var entries, ref fileInfo, offset, flags);
+            var result = operations.ReadDir(pathPtr, out var entries, ref info.Required, offset, flags);
 
             if (result != PosixResult.Success)
             {
@@ -529,11 +574,13 @@ internal sealed class FuseOperationProxy(IFuseOperations operations, ILogger log
         }
     }
 
-    internal int read(nint path, nint buffer, nint size, long position, ref FuseFileInfo fileInfo)
+    internal unsafe int read(nint path, nint buffer, nint size, long position, nint fileInfo)
     {
         try
         {
-            var result = operations.Read(FuseHelper.SpanFromIntPtr(path), new(buffer, (int)size), position, out var readLength, ref fileInfo);
+            FuseFileInfo scratch;
+            using var info = new FileInfoView(fileInfo, &scratch);
+            var result = operations.Read(FuseHelper.SpanFromIntPtr(path), new(buffer, (int)size), position, out var readLength, ref info.Required);
             if (result == PosixResult.Success)
             {
                 return readLength;
@@ -548,4 +595,3 @@ internal sealed class FuseOperationProxy(IFuseOperations operations, ILogger log
         }
     }
 }
-

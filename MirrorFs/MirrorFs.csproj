@@ -9,6 +9,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="../FuseDotNet/Native/LinuxLibc.cs" Link="Native/LinuxLibc.cs" />
     <ProjectReference Include="..\FuseDotNet\FuseDotNet.csproj" />
   </ItemGroup>
 

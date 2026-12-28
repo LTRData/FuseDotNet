@@ -1,0 +1,98 @@
+name: FreeBSD ARM64 Mono experiment
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mono:
+    name: FreeBSD 15.2 ARM64 shims and live mount (Mono 6.8)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    env:
+      RUNTIME: Tests/Debug/freebsd-arm64-mono.tar
+    steps:
+      - name: Start timing
+        run: echo "STARTED=$(date +%s)" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6.0.0
+        with:
+          dotnet-version: 10.0.x
+      - name: Prepare FreeBSD ARM64 Mono tests
+        id: runtime
+        uses: ./.github/actions/freebsd-arm64-mono
+        with:
+          publish-on-miss: 'true'
+      - name: Fetch the pinned port and Mono source on the host
+        if: steps.runtime.outputs.cache-hit != 'true'
+        env:
+          PORTS_REVISION: ${{ steps.runtime.outputs.ports-revision }}
+        shell: bash
+        run: |
+          mkdir -p Tests/Debug/ports
+          cd Tests/Debug/ports
+          # The Perl and Python ports supply version metadata even with preinstalled packages.
+          root="freebsd-ports-$PORTS_REVISION"
+          curl --retry 3 -fsSL "https://codeload.github.com/freebsd/freebsd-ports/tar.gz/$PORTS_REVISION" \
+            | tar -xz --strip-components=1 "$root"/{Mk,Templates,Keywords,Tools/scripts} \
+                "$root"/lang/{mono6.8,perl5.42/version.mk,python312/Makefile.version}
+          mkdir distfiles
+          cd distfiles
+          curl --retry 3 -fsSLO https://download.mono-project.com/sources/mono/mono-6.8.0.123.tar.xz
+          awk '/^SHA256 \(mono-/ {print $4, substr($2, 2, length($2) - 2)}' ../lang/mono6.8/distinfo | sha256sum --check
+      - name: Boot the FreeBSD ARM64 guest and install native test dependencies
+        uses: vmactions/freebsd-vm@ce0e1b31d546d0c27ad43c9ec18f10bca2487915 # v1.6.1
+        with:
+          release: '15.2'
+          arch: aarch64
+          prepare: |
+            set -eu
+            uname -a
+            test "$(uname -p)" = aarch64
+            mkdir -p /usr/local/etc/pkg/repos
+            echo 'FreeBSD-ports: { url: "pkg+https://pkg.FreeBSD.org/${ABI}/latest" }' > /usr/local/etc/pkg/repos/FreeBSD.conf
+            pkg install -y fusefs-libs3 pkgconf libinotify gettext-runtime
+            pkg-config --modversion fuse3
+            kldload -n fusefs
+            test -c /dev/fuse
+      - name: Configure Mono from FreeBSD ports
+        if: steps.runtime.outputs.cache-hit != 'true'
+        shell: freebsd {0}
+        run: sh .github/scripts/freebsd-arm64-mono.sh configure
+      - name: Build Mono and stage its runtime
+        if: steps.runtime.outputs.cache-hit != 'true'
+        shell: freebsd {0}
+        run: sh .github/scripts/freebsd-arm64-mono.sh stage
+      - name: Check the runtime archive
+        run: |
+          sha256sum "$RUNTIME"
+          du -h "$RUNTIME"
+          echo "READY=$(date +%s)" >> "$GITHUB_ENV"
+      - name: Save the staged runtime
+        if: steps.runtime.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ env.RUNTIME }}
+          key: ${{ steps.runtime.outputs.cache-primary-key }}
+      - name: Run both native shim suites and the FreeBSD live mount
+        shell: freebsd {0}
+        run: sh .github/scripts/test-freebsd-arm64-mono.sh
+      - name: Report timings
+        env:
+          HIT: ${{ steps.runtime.outputs.cache-hit }}
+        run: |
+          end=$(date +%s)
+          {
+            echo "### FreeBSD ARM64 Mono 6.8"
+            echo "Runtime cache hit: ${HIT:-false}"
+            echo
+            echo "| Phase | Seconds |"
+            echo "| --- | ---: |"
+            echo "| Publish, boot and prepare runtime | $((READY - STARTED)) |"
+            echo "| Tests and cache save | $((end - READY)) |"
+            echo "| Total | $((end - STARTED)) |"
+          } | tee -a "$GITHUB_STEP_SUMMARY"

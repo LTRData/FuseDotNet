@@ -1,8 +1,8 @@
 ﻿using FuseDotNet;
 using FuseDotNet.Extensions;
 using LTRData.Extensions.Native.Memory;
-using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
+using FileHandle = MirrorFs.NativeMethods.FileHandle;
 
 namespace MirrorFs;
 
@@ -14,28 +14,19 @@ internal class MirrorFsOperations(string basePath) : IFuseOperations
 {
     public string BasePath { get; } = basePath;
 
+    private const uint DefaultMode = (uint)(PosixFileMode.OwnerReadWrite | PosixFileMode.GroupReadWrite | PosixFileMode.OthersReadWrite);
+    private const uint PermissionMask = (uint)(PosixFileMode.OwnerAll | PosixFileMode.GroupAll | PosixFileMode.OthersAll);
+
     private bool writebackCache;
 
     public string GetPath(ReadOnlyNativeMemory<byte> fileNamePtr)
         => Path.Join(BasePath, FuseHelper.GetString(fileNamePtr));
 
     public PosixResult Access(ReadOnlyNativeMemory<byte> fileNamePtr, PosixAccessMode mask)
-    {
-        var path = GetPath(fileNamePtr);
+        => GetAttr(fileNamePtr, out _);
 
-        var exists = File.Exists(path) || Directory.Exists(path);
-
-        if (exists)
-        {
-            return PosixResult.Success;
-        }
-        else
-        {
-            return PosixResult.ENOENT;
-        }
-    }
-
-    public PosixResult Create(ReadOnlyNativeMemory<byte> fileNamePtr, int mode, ref FuseFileInfo fileInfo) => Open(fileNamePtr, ref fileInfo);
+    public PosixResult Create(ReadOnlyNativeMemory<byte> fileNamePtr, int mode, ref FuseFileInfo fileInfo)
+        => Open(fileNamePtr, fileInfo.flags | PosixOpenFlags.Create, (uint)mode & PermissionMask, ref fileInfo);
 
     public void Dispose() { }
 
@@ -47,43 +38,28 @@ internal class MirrorFsOperations(string basePath) : IFuseOperations
 
     public PosixResult GetAttr(ReadOnlyNativeMemory<byte> fileNamePtr, out FuseFileStat stat, ref FuseFileInfo fileInfo)
     {
-        var path = GetPath(fileNamePtr);
+        if (fileInfo.Context is FileHandle file)
+        {
+            return NativeMethods.GetAttr(file, out stat);
+        }
 
-        if (File.Exists(path))
+        // OpenDir stores no handle. Only directory queries can use the path here.
+        if (fileInfo.Context is null && fileNamePtr.Length > 0)
         {
-            var info = new FileInfo(GetPath(fileNamePtr));
-            stat = new()
-            {
-                st_size = info.Length,
-                st_birthtim = info.CreationTimeUtc,
-                st_mtim = info.LastWriteTimeUtc,
-                st_ctim = info.LastWriteTimeUtc,
-                st_atim = info.LastAccessTimeUtc,
-                st_mode = info.Attributes.ToPosixFileMode()
-            };
-            return PosixResult.Success;
+            var result = GetAttr(fileNamePtr, out stat);
+            return result == PosixResult.Success && (stat.st_mode & PosixFileMode.Directory) == 0
+                ? PosixResult.ENOTSUP
+                : result;
         }
-        else if (Directory.Exists(path))
-        {
-            var info = new DirectoryInfo(GetPath(fileNamePtr));
-            stat = new()
-            {
-                st_birthtim = info.CreationTimeUtc,
-                st_mtim = info.LastWriteTimeUtc,
-                st_ctim = info.LastWriteTimeUtc,
-                st_atim = info.LastAccessTimeUtc,
-                st_mode = info.Attributes.ToPosixFileMode()
-            };
-            return PosixResult.Success;
-        }
-        else
-        {
-            stat = default;
-            return PosixResult.ENOENT;
-        }
+
+        stat = default;
+        return PosixResult.ENOTSUP;
     }
 
-    public void Init(ref FuseConnInfo fuse_conn_info)
+    public PosixResult GetAttr(ReadOnlyNativeMemory<byte> fileNamePtr, out FuseFileStat stat)
+        => NativeMethods.GetAttr(GetPath(fileNamePtr), out stat);
+
+    public void Init(ref FuseConnInfo fuse_conn_info, ref FuseConfig config)
         => writebackCache = fuse_conn_info.want.HasFlag(FuseCapabilities.WritebackCache);
     
     public PosixResult IoCtl(ReadOnlyNativeMemory<byte> readOnlySpan, int cmd, nint arg, ref FuseFileInfo fileInfo, FuseIoctlFlags flags, nint data) => PosixResult.ENOSYS;
@@ -93,59 +69,52 @@ internal class MirrorFsOperations(string basePath) : IFuseOperations
     public PosixResult MkDir(ReadOnlyNativeMemory<byte> fileNamePtr, PosixFileMode mode) => PosixResult.ENOSYS;
 
     public PosixResult Open(ReadOnlyNativeMemory<byte> fileNamePtr, ref FuseFileInfo fileInfo)
+        => Open(fileNamePtr, fileInfo.flags, DefaultMode, ref fileInfo);
+
+    private PosixResult Open(ReadOnlyNativeMemory<byte> fileNamePtr, PosixOpenFlags flags, uint mode, ref FuseFileInfo fileInfo)
     {
-        var path = GetPath(fileNamePtr);
-        var access = fileInfo.flags.ToFileAccess();
-
-        if (!writebackCache && fileInfo.flags.HasFlag(PosixOpenFlags.Append))
+        if (writebackCache)
         {
-            fileInfo.Context = NativeMethods.OpenAppend(path, fileInfo.flags);
-        }
-        else
-        {
-            // With writeback caching the kernel supplies append offsets and may
-            // issue reads even for handles originally opened write-only.
-            if (writebackCache && access == FileAccess.Write)
+            // The kernel supplies append offsets and may read a write-only handle.
+            // Linux pwrite also appends if O_APPEND is left on the descriptor.
+            flags &= ~PosixOpenFlags.Append;
+            if ((flags & PosixOpenFlags.AccessModes) == PosixOpenFlags.Write)
             {
-                access = FileAccess.ReadWrite;
+                flags = (flags & ~PosixOpenFlags.AccessModes) | PosixOpenFlags.ReadWrite;
             }
+        }
 
-            fileInfo.Context = File.Open(path,
-                                        fileInfo.flags.ToFileMode(),
-                                        access,
-                                        fileInfo.flags.ToFileShare());
+        var file = new FileHandle(GetPath(fileNamePtr), flags, mode);
+        try
+        {
+            fileInfo.Context = file;
+        }
+        catch
+        {
+            file.Dispose();
+            throw;
         }
 
         return PosixResult.Success;
     }
-    
+
     public PosixResult OpenDir(ReadOnlyNativeMemory<byte> fileNamePtr, ref FuseFileInfo fileInfo)
     {
-        if (Directory.Exists(GetPath(fileNamePtr)))
-        {
-            return PosixResult.Success;
-        }
-        else
-        {
-            return PosixResult.ENOENT;
-        }
+        var result = GetAttr(fileNamePtr, out var stat);
+        return result == PosixResult.Success && (stat.st_mode & PosixFileMode.Directory) == 0
+            ? PosixResult.ENOTDIR
+            : result;
     }
 
     public PosixResult Read(ReadOnlyNativeMemory<byte> fileNamePtr, NativeMemory<byte> buffer, long position, out int readLength, ref FuseFileInfo fileInfo)
     {
-        if (fileInfo.Context is not Stream stream)
+        if (fileInfo.Context is not FileHandle file)
         {
             readLength = 0;
             return PosixResult.EBADF;
         }
 
-        lock (stream)
-        {
-            stream.Position = position;
-            readLength = stream.Read(buffer.Span);
-        }
-
-        return PosixResult.Success;
+        return file.ReadAt(buffer, position, out readLength);
     }
 
     public PosixResult ReadDir(ReadOnlyNativeMemory<byte> fileNamePtr, out IEnumerable<FuseDirEntry> entries, ref FuseFileInfo fileInfo, long offset, FuseReadDirFlags flags)
@@ -167,14 +136,14 @@ internal class MirrorFsOperations(string basePath) : IFuseOperations
 
     public PosixResult Release(ReadOnlyNativeMemory<byte> fileNamePtr, ref FuseFileInfo fileInfo)
     {
-        if (fileInfo.Context is not Stream stream)
+        if (fileInfo.Context is not FileHandle file)
         {
             return PosixResult.Success;
         }
 
         try
         {
-            stream.Close();
+            file.Close();
         }
         finally
         {
@@ -186,8 +155,13 @@ internal class MirrorFsOperations(string basePath) : IFuseOperations
 
     public PosixResult ReleaseDir(ReadOnlyNativeMemory<byte> fileNamePtr, ref FuseFileInfo fileInfo) => PosixResult.Success;
 
-    public PosixResult Rename(ReadOnlyNativeMemory<byte> from, ReadOnlyNativeMemory<byte> to)
+    public PosixResult Rename(ReadOnlyNativeMemory<byte> from, ReadOnlyNativeMemory<byte> to, FuseRenameFlags flags)
     {
+        if (flags != FuseRenameFlags.None)
+        {
+            return PosixResult.EINVAL;
+        }
+
         File.Move(GetPath(from), GetPath(to));
         return PosixResult.Success;
     }
@@ -212,16 +186,13 @@ internal class MirrorFsOperations(string basePath) : IFuseOperations
 
     public PosixResult SymLink(ReadOnlyNativeMemory<byte> from, ReadOnlyNativeMemory<byte> to) => PosixResult.ENOSYS;
 
+    public PosixResult Truncate(ReadOnlyNativeMemory<byte> fileNamePtr, long size, ref FuseFileInfo fileInfo)
+        => fileInfo.Context is FileHandle file ? file.SetLength(size) : PosixResult.EBADF;
+
     public PosixResult Truncate(ReadOnlyNativeMemory<byte> fileNamePtr, long size)
     {
-        using var file = File.Open(GetPath(fileNamePtr),
-                                   FileMode.Open,
-                                   FileAccess.ReadWrite,
-                                   FileShare.ReadWrite | FileShare.Delete);
-
-        file.SetLength(size);
-
-        return PosixResult.Success;
+        using var file = new FileHandle(GetPath(fileNamePtr), PosixOpenFlags.Write, DefaultMode);
+        return file.SetLength(size);
     }
 
     public PosixResult Unlink(ReadOnlyNativeMemory<byte> fileNamePtr)
@@ -231,93 +202,41 @@ internal class MirrorFsOperations(string basePath) : IFuseOperations
     }
 
     public PosixResult UTime(ReadOnlyNativeMemory<byte> fileNamePtr, TimeSpec atime, TimeSpec mtime, ref FuseFileInfo fileInfo)
+        => fileInfo.Context is FileHandle file ? NativeMethods.SetTimes(file, atime, mtime) : PosixResult.EBADF;
+
+    public PosixResult UTime(ReadOnlyNativeMemory<byte> fileNamePtr, TimeSpec atime, TimeSpec mtime)
+        => NativeMethods.SetTimes(GetPath(fileNamePtr), atime, mtime);
+
+    public PosixResult Write(ReadOnlyNativeMemory<byte> fileNamePtr, ReadOnlyNativeMemory<byte> buffer, long position, out int writtenLength, ref FuseFileInfo fileInfo)
     {
-        var path = GetPath(fileNamePtr);
-        var now = DateTime.UtcNow;
-
-        if (!atime.IsOmit)
-        {
-            File.SetLastAccessTimeUtc(path, atime.IsPseudoNow ? now : atime.ToDateTime().UtcDateTime);
-        }
-
-        if (!mtime.IsOmit)
-        {
-            File.SetLastWriteTimeUtc(path, mtime.IsPseudoNow ? now : mtime.ToDateTime().UtcDateTime);
-        }
-
-        return PosixResult.Success;
-    }
-
-    public unsafe PosixResult Write(ReadOnlyNativeMemory<byte> fileNamePtr, ReadOnlyNativeMemory<byte> buffer, long position, out int writtenLength, ref FuseFileInfo fileInfo)
-    {
-        if (fileInfo.Context is not Stream stream)
+        if (fileInfo.Context is not FileHandle file)
         {
             writtenLength = 0;
             return PosixResult.EBADF;
         }
 
-        lock (stream)
-        {
-            if (!writebackCache && fileInfo.flags.HasFlag(PosixOpenFlags.Append) && stream is FileStream fileStream)
-            {
-                fixed (byte* ptr = buffer.Span)
-                {
-                    var result = NativeMethods.write(fileStream.SafeFileHandle, ptr, (nuint)buffer.Length);
-
-                    if (result < 0)
-                    {
-                        writtenLength = 0;
-                        return Marshal.GetLastWin32Error();
-                    }
-
-                    writtenLength = (int)result;
-                }
-            }
-            else
-            {
-                stream.Position = position;
-                stream.Write(buffer.Span);
-                writtenLength = buffer.Length;
-            }
-        }
-
-        return PosixResult.Success;
+        return file.WriteAt(buffer, position, out writtenLength);
     }
+
+    public PosixResult ChMod(NativeMemory<byte> fileNamePtr, PosixFileMode mode, ref FuseFileInfo fileInfo)
+        => fileInfo.Context is FileHandle file ? NativeMethods.SetMode(file, mode) : PosixResult.EBADF;
 
     public PosixResult ChMod(NativeMemory<byte> fileNamePtr, PosixFileMode mode)
-    {
-#if NET7_0_OR_GREATER
-        if (!OperatingSystem.IsWindows())
-        {
-            File.SetUnixFileMode(GetPath(fileNamePtr), (UnixFileMode)mode);
-        }
+        => NativeMethods.SetMode(GetPath(fileNamePtr), mode);
 
-        return PosixResult.Success;
-#else
-        return PosixResult.Success;
-#endif
-    }
+    public PosixResult ChOwn(NativeMemory<byte> fileNamePtr, int uid, int gid, ref FuseFileInfo fileInfo)
+        => PosixResult.ENOSYS;
 
-    public PosixResult ChOwn(NativeMemory<byte> fileNamePtr, int uid, int gid) => PosixResult.Success;
+    public PosixResult ChOwn(NativeMemory<byte> fileNamePtr, int uid, int gid) => PosixResult.ENOSYS;
 
     public PosixResult FAllocate(NativeMemory<byte> fileNamePtr, FuseAllocateMode mode, long offset, long length, ref FuseFileInfo fileInfo)
     {
-        if (mode != 0)
+        if (mode != FuseAllocateMode.None)
         {
-            return PosixResult.ENOSYS;
+            // ENOSYS would disable even mode-zero allocations for the entire mount.
+            return PosixResult.ENOTSUP;
         }
 
-        if (fileInfo.Context is not Stream stream)
-        {
-            return PosixResult.EBADF;
-        }
-
-        var newLength = checked(offset + length);
-        if (newLength < stream.Length)
-        {
-            stream.SetLength(newLength);
-        }
-
-        return PosixResult.Success;
+        return fileInfo.Context is FileHandle file ? file.Allocate(offset, length) : PosixResult.EBADF;
     }
 }

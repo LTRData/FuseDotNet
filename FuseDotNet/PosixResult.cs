@@ -53,22 +53,22 @@ public readonly struct PosixResult(int value) : IEquatable<PosixResult>
     public override string ToString()
         => systemMessages.GetOrAdd(value, static value => $"{FuseHelper.GetString(FuseHelper.SpanFromIntPtr(NativeMethods.strerror(value)))} ({value})");
 
+    // The platform tables construct PosixResult values themselves. Read only constants
+    // here so these fields are correct whichever type is initialized first.
     static PosixResult()
     {
         if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
         {
-            ENOTSUP = LinuxResult.ENOTSUP;
-            ENOSYS = LinuxResult.ENOSYS;
-            ENAMETOOLONG = LinuxResult.ENAMETOOLONG;
+            ENOTSUP = LinuxResult.ENOTSUPValue;
+            ENOSYS = LinuxResult.ENOSYSValue;
+            ENAMETOOLONG = LinuxResult.ENAMETOOLONGValue;
         }
-#if NETCOREAPP
-        else if (RuntimeInformation.IsOSPlatform(OSPlatform.FreeBSD))
+        else if (FuseHelper.IsFreeBsd)
         {
-            ENOTSUP = FreeBSDResult.ENOTSUP;
-            ENOSYS = FreeBSDResult.ENOSYS;
-            ENAMETOOLONG = FreeBSDResult.ENAMETOOLONG;
+            ENOTSUP = FreeBSDResult.ENOTSUPValue;
+            ENOSYS = FreeBSDResult.ENOSYSValue;
+            ENAMETOOLONG = FreeBSDResult.ENAMETOOLONGValue;
         }
-#endif
         else
         {
             throw new PlatformNotSupportedException($"Current platform {RuntimeInformation.OSDescription} {RuntimeInformation.OSArchitecture} not supported by FuseDotNet library");
@@ -121,6 +121,10 @@ public readonly struct PosixResult(int value) : IEquatable<PosixResult>
 /// </summary>
 public static class FreeBSDResult
 {
+    internal const int ENOSYSValue = 78;
+    internal const int ENOTSUPValue = 45;
+    internal const int ENAMETOOLONGValue = 63;
+
     public static readonly PosixResult Success = 0;   /* No error */
 
     public static readonly PosixResult EPERM = 1;   /* Operation not permitted */
@@ -174,7 +178,7 @@ public static class FreeBSDResult
     public static readonly PosixResult ENOPROTOOPT = 42;   /* Protocol not available */
     public static readonly PosixResult EPROTONOSUPPORT = 43;   /* Protocol not supported */
     public static readonly PosixResult ESOCKTNOSUPPORT = 44;   /* Socket type not supported */
-    public static readonly PosixResult EOPNOTSUPP = 45;   /* Operation not supported */
+    public static readonly PosixResult EOPNOTSUPP = ENOTSUPValue;   /* Operation not supported */
     public static readonly PosixResult ENOTSUP = EOPNOTSUPP; /* Operation not supported */
     public static readonly PosixResult EPFNOSUPPORT = 46;   /* Protocol family not supported */
     public static readonly PosixResult EAFNOSUPPORT = 47;   /* Address family not supported by protocol family */
@@ -196,7 +200,7 @@ public static class FreeBSDResult
     public static readonly PosixResult ECONNREFUSED = 61;   /* Connection refused */
 
     public static readonly PosixResult ELOOP = 62;   /* Too many levels of symbolic links */
-    public static readonly PosixResult ENAMETOOLONG = 63;   /* File name too long */
+    public static readonly PosixResult ENAMETOOLONG = ENAMETOOLONGValue;   /* File name too long */
 
     /* should be rearranged */
     public static readonly PosixResult EHOSTDOWN = 64;   /* Host is down */
@@ -218,7 +222,7 @@ public static class FreeBSDResult
     public static readonly PosixResult EPROCUNAVAIL = 76;   /* Bad procedure for program */
 
     public static readonly PosixResult ENOLCK = 77;   /* No locks available */
-    public static readonly PosixResult ENOSYS = 78;   /* Function not implemented */
+    public static readonly PosixResult ENOSYS = ENOSYSValue;   /* Function not implemented */
 
     public static readonly PosixResult EFTYPE = 79;   /* Inappropriate file type or format */
     public static readonly PosixResult EAUTH = 80;   /* Authentication error */
@@ -246,6 +250,10 @@ public static class FreeBSDResult
 
 public static class LinuxResult
 {
+    internal const int ENOSYSValue = 38;
+    internal const int ENOTSUPValue = 95;
+    internal const int ENAMETOOLONGValue = 36;
+
     public static readonly PosixResult Success = 0;   /* No error */
 
     public static readonly PosixResult EPERM = 1;  /* Operation not permitted */
@@ -283,9 +291,9 @@ public static class LinuxResult
     public static readonly PosixResult EDOM = 33;  /* Math argument out of domain of func */
     public static readonly PosixResult ERANGE = 34;    /* Math result not representable */
     public static readonly PosixResult EDEADLK = 35;   /* Resource deadlock would occur */
-    public static readonly PosixResult ENAMETOOLONG = 36;  /* File name too long */
+    public static readonly PosixResult ENAMETOOLONG = ENAMETOOLONGValue;  /* File name too long */
     public static readonly PosixResult ENOLCK = 37;    /* No record locks available */
-    public static readonly PosixResult ENOSYS = 38;    /* Invalid system call number */
+    public static readonly PosixResult ENOSYS = ENOSYSValue;    /* Invalid system call number */
     public static readonly PosixResult ENOTEMPTY = 39; /* Directory not empty */
     public static readonly PosixResult ELOOP = 40; /* Too many symbolic links encountered */
     public static readonly PosixResult EWOULDBLOCK = EAGAIN; /* Operation would block */
@@ -342,7 +350,7 @@ public static class LinuxResult
     public static readonly PosixResult ENOPROTOOPT = 92;   /* Protocol not available */
     public static readonly PosixResult EPROTONOSUPPORT = 93;   /* Protocol not supported */
     public static readonly PosixResult ESOCKTNOSUPPORT = 94;   /* Socket type not supported */
-    public static readonly PosixResult EOPNOTSUPP = 95;    /* Operation not supported on transport endpoint */
+    public static readonly PosixResult EOPNOTSUPP = ENOTSUPValue;    /* Operation not supported on transport endpoint */
     public static readonly PosixResult ENOTSUP = EOPNOTSUPP;
     public static readonly PosixResult EPFNOSUPPORT = 96;  /* Protocol family not supported */
     public static readonly PosixResult EAFNOSUPPORT = 97;  /* Address family not supported by protocol */

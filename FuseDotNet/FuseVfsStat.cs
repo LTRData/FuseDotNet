@@ -1,4 +1,5 @@
-﻿using System;
+﻿using FuseDotNet.Extensions;
+using System;
 using System.Runtime.InteropServices;
 
 #pragma warning disable IDE1006 // Naming Styles
@@ -9,26 +10,24 @@ public struct FuseVfsStat
 {
     unsafe static FuseVfsStat()
     {
-        if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux) && RuntimeInformation.OSArchitecture is Architecture.X64 or Architecture.Arm64)
+        if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux) && RuntimeInformation.ProcessArchitecture is Architecture.X64 or Architecture.Arm64)
         {
             pMarshalToNative = (nint pNative, in FuseVfsStat stat) => ((LinuxX64VfsStat*)pNative)->Initialize(stat);
             NativeStructSize = sizeof(LinuxX64VfsStat);
         }
-        else if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux) && RuntimeInformation.OSArchitecture is Architecture.X86 or Architecture.Arm)
+        else if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux) && RuntimeInformation.ProcessArchitecture is Architecture.X86 or Architecture.Arm)
         {
             pMarshalToNative = (nint pNative, in FuseVfsStat stat) => ((LinuxX86VfsStat*)pNative)->Initialize(stat);
             NativeStructSize = sizeof(LinuxX86VfsStat);
         }
-#if NETCOREAPP
-        else if (RuntimeInformation.IsOSPlatform(OSPlatform.FreeBSD) && RuntimeInformation.OSArchitecture == Architecture.X64)
+        else if (FuseHelper.IsFreeBsd && RuntimeInformation.ProcessArchitecture is Architecture.X64 or Architecture.Arm64)
         {
             pMarshalToNative = (nint pNative, in FuseVfsStat stat) => ((FreeBSDX64VfsStat*)pNative)->Initialize(stat);
             NativeStructSize = sizeof(FreeBSDX64VfsStat);
         }
-#endif
         else
         {
-            throw new PlatformNotSupportedException($"Current platform {RuntimeInformation.OSDescription} {RuntimeInformation.OSArchitecture} not supported by FuseDotNet library");
+            throw new PlatformNotSupportedException($"Current process architecture {RuntimeInformation.ProcessArchitecture} on {RuntimeInformation.OSDescription} not supported by FuseDotNet library");
         }
     }
 
@@ -217,4 +216,3 @@ public unsafe struct LinuxX86VfsStat
         }
     }
 }
-

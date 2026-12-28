@@ -14,6 +14,12 @@ dotnet add package LTRData.FuseDotNet
 
 The C# namespace is `FuseDotNet`.
 
+**Upgrading from 2.x?** Version 3.0 breaks source and binary compatibility.
+Rebuild applications and filesystem implementations together. The
+[migration guide](docs/migrating-to-3.0.md) lists the required callback
+changes and checks to run before deploying. It ships in the NuGet package
+alongside the [consumer README](docs/nuget-readme.md).
+
 | Project | Purpose |
 | --- | --- |
 | [FuseDotNet](https://github.com/LTRData/FuseDotNet/tree/master/FuseDotNet) | Library, callback interface, mount/unmount helpers and service lifecycle. |
@@ -31,7 +37,7 @@ The current native platform mappings are:
 | Operating system | Architectures | Notes |
 | --- | --- | --- |
 | Linux | x86, x64, ARM32, ARM64 | Requires a compatible runtime and native FUSE 3 installation. |
-| FreeBSD | x64 | Use a `net8.0`, `net9.0`, `net10.0` or `net11.0` build; FreeBSD stat marshalling and unmount handling are excluded from the .NET Standard and .NET Framework builds. |
+| FreeBSD | x64, ARM64 | CI exercises .NET 10 on both architectures. It also tests `netstandard2.1` on Mono 6.8 on x64 and on ARM64 when the [runtime is cached](BUILD.md#freebsd-arm64). |
 
 Install FUSE 3 separately and ensure the native library can be resolved as `fuse3`. The host also needs kernel FUSE support and appropriate device and mount-point permissions. Framework compatibility alone does not add Windows or macOS support.
 
@@ -53,11 +59,15 @@ Arguments follow the native FUSE command line, including a program name as the f
 
 Keep the operations object and its backing resources alive until the mount call returns after unmounting. Callbacks return `PosixResult` values; the wrapper translates these to native FUSE results. The wrapper does not expose every FUSE 3 operation: extended attributes, file locking and several other callbacks are currently left unset in [Fuse.Mount](https://github.com/LTRData/FuseDotNet/blob/master/FuseDotNet/Fuse.cs).
 
-## Rename flags and initialization configuration
+## Callback changes in 3.0
 
-Filesystems can optionally implement `IFuseRenameWithFlags` and/or `IFuseInitWithConfig` in addition to `IFuseOperations`. The proxy calls the optional method instead of the corresponding legacy method, including for an ordinary rename with no flags. Without `IFuseRenameWithFlags`, a rename with nonzero flags returns `EINVAL` without calling the legacy implementation. Unknown flags and the invalid combination of `NoReplace | Exchange` also return `EINVAL`.
+**Rebuild consumers against the [3.0 callback interface](FuseDotNet/IFuseOperations.cs).**
+See the [migration guide](docs/migrating-to-3.0.md) for updated signatures and examples.
 
-`NoReplace` must preserve an existing destination and `Exchange` must atomically swap two existing entries. A filesystem must return an error if it cannot implement the requested semantics. `IFuseInitWithConfig.Init` receives libfuse's initialized configuration by reference; modify only the required fields and do not retain the reference. `FuseConfig` exposes the stable prefix through `auto_cache`, leaving later, version-dependent fields untouched. Enabling `hard_remove` opts out of libfuse's hidden-file handling and requires the filesystem to support open-but-unlinked files; it is not enabled by the wrapper.
+- `Rename` always receives flags, including `None`. Reject unsupported semantics before modifying either entry. `NoReplace` must preserve an existing destination and `Exchange` must swap entries atomically. The wrapper rejects unknown and conflicting flags with `EINVAL`.
+- `Init` receives both connection information and the initialized configuration. Modify only required fields. The supported prefix ends at `auto_cache`. Enabling `hard_remove` requires support for open-but-unlinked files.
+- Implement two overloads of `GetAttr`, `ChMod`, `ChOwn`, `Truncate` and `UTime`. The overload with `ref FuseFileInfo` runs when libfuse supplies file information. Use the handle when the original path may have changed.
+- `Fuse.CallMain` returns `FuseMainResult`. A failed `Mount` throws `FuseMountException` with that result. Libfuse writes detailed diagnostics to standard error.
 
 ## Service lifecycle and unmounting
 
@@ -119,6 +129,17 @@ TEST_TARGET_FRAMEWORK=net11.0 sh Tests/CallbackTests/run.sh
 TEST_TARGET_FRAMEWORK=net11.0 sh Tests/OpenFlagsTests/run.sh
 ```
 
+The [platform workflow](.github/workflows/platform-tests.yml) also runs live mounts
+on Linux and FreeBSD, tests multiple libfuse releases, checks i386 and ARM32 native
+layouts and runs both shim suites and [live mounts](Tests/LiveTests/README.md#freebsd)
+on FreeBSD x64 and ARM64. Linux i386 runs the [library checks](BUILD.md#mono-library-checks)
+and [live mounts](Tests/LiveTests/README.md#i386-mono-on-an-x64-linux-host) under Mono on an x64 host.
+[Alpine tests](BUILD.md#alpine-musl) cover musl time64 on i386 and ARM32.
+[Debian ARM32 tests](BUILD.md#arm32-runtime-checks) cover both glibc timestamp layouts and
+[live mounts](Tests/LiveTests/README.md#arm32-on-a-64-bit-linux-host) using Mono on
+Debian 11 and .NET on Debian 12 and 13. See [platform checks](BUILD.md#platform-checks)
+for the test environments and coverage.
+
 NuGet publishing is a separate, tag-triggered operation. After merging
 changes to `master`, create an annotated publication tag:
 
@@ -165,6 +186,8 @@ FuseDotNet is distributed under the [MIT License](https://github.com/LTRData/Fus
 ## Developer documentation
 
 - [Build and test instructions](BUILD.md)
+- [Migrating to 3.0](docs/migrating-to-3.0.md)
+- [Linux and FreeBSD live tests](Tests/LiveTests/README.md)
 - [Architecture](ARCHITECTURE.md)
 - [Contributing](CONTRIBUTING.md)
 - [AI coding agent instructions](AGENTS.md)

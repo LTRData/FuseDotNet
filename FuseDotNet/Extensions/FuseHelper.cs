@@ -20,6 +20,8 @@ namespace FuseDotNet.Extensions;
 /// </summary>
 public static class FuseHelper
 {
+    internal static bool IsFreeBsd => RuntimeInformation.IsOSPlatform(OSPlatform.Create("FREEBSD"));
+
     public static ImmutableArray<FuseDirEntry> DotEntries { get; } = [
         new(Name: ".", Offset: 0, Flags: 0, Stat: new() { st_mode = PosixFileMode.Directory }),
         new(Name: "..", Offset: 0, Flags: 0, Stat: new() { st_mode = PosixFileMode.Directory })
@@ -126,14 +128,11 @@ public static class FuseHelper
 #endif
     public static FileShare ToFileShare(this PosixOpenFlags flags)
     {
-#if NETCOREAPP
-        if (!RuntimeInformation.IsOSPlatform(OSPlatform.FreeBSD))
-#endif
+        if (!IsFreeBsd)
         {
             return FileShare.ReadWrite | FileShare.Delete;
         }
 
-#if NETCOREAPP
         if (flags.HasFlag(PosixOpenFlags.SharedLock))
         {
             return FileShare.Read | FileShare.Delete;
@@ -146,7 +145,6 @@ public static class FuseHelper
         {
             return FileShare.ReadWrite | FileShare.Delete;
         }
-#endif
     }
 
 #if NET5_0_OR_GREATER
@@ -166,8 +164,9 @@ public static class FuseHelper
             FileNotFoundException => PosixResult.ENOENT,
             UnauthorizedAccessException => PosixResult.EPERM,
             DirectoryNotFoundException => PosixResult.ENOTDIR,
-            InvalidOperationException => PosixResult.ENOTSUP,
-            NotSupportedException or NotImplementedException => PosixResult.ENOSYS,
+            // ENOSYS can suppress future requests, including all subsequent opens.
+            InvalidOperationException or NotSupportedException => PosixResult.ENOTSUP,
+            NotImplementedException => PosixResult.ENOSYS,
             PathTooLongException => PosixResult.ENAMETOOLONG,
             OutOfMemoryException or InsufficientExecutionStackException or StackOverflowException => PosixResult.ENOMEM,
             ThreadAbortException or ThreadInterruptedException or OperationCanceledException => PosixResult.EINTR,

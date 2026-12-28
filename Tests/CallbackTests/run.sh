@@ -11,6 +11,16 @@ cc -Wall -Wextra -Werror -D_FILE_OFFSET_BITS=64 -fPIC -shared \
     ${FUSE_CFLAGS:-$(pkg-config --cflags fuse3)} \
     Tests/CallbackTests/native.c -o "$native_dir/libcallback_tests.so"
 target_framework=${TEST_TARGET_FRAMEWORK:-net10.0}
-LD_LIBRARY_PATH="$native_dir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+export LD_LIBRARY_PATH="$native_dir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+if [ "$target_framework" = netstandard2.1 ]; then
+    mono "${TEST_PUBLISH_DIR:?Set TEST_PUBLISH_DIR to the published Mono test directory}/FuseDotNet.CallbackTests.dll"
+elif [ -n "${TEST_PUBLISH_DIR:-}" ]; then
+    if [ -f "$TEST_PUBLISH_DIR/FuseDotNet.CallbackTests" ]; then
+        "$TEST_PUBLISH_DIR/FuseDotNet.CallbackTests"
+    else
+        "${DOTNET:-dotnet}" "$TEST_PUBLISH_DIR/FuseDotNet.CallbackTests.dll"
+    fi
+else
     "${DOTNET:-dotnet}" run --project Tests/CallbackTests/FuseDotNet.CallbackTests.csproj \
-    -c Debug -f "$target_framework" -p:TargetFrameworks="$target_framework"
+        -c Debug -f "$target_framework" -p:TargetFrameworks="$target_framework"
+fi
