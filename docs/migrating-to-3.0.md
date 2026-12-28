@@ -1,13 +1,47 @@
 # Migrating from FuseDotNet 2.x to 3.0
 
-Rebuild every filesystem implementation and consumer. Version 3.0 changes the callback
-interface, the file information layout and the return type of `Fuse.CallMain`.
+**3.0 breaks source and binary compatibility.** Update the `LTRData.FuseDotNet`
+reference and rebuild every application, filesystem implementation and plug-in
+that uses the library. Deploy the rebuilt components together. Replacing only
+`FuseDotNet.dll` can leave a host loading incompatible 2.x implementations.
+
+If you only host a filesystem, start with [mount errors](#main-procedure-and-errors).
+If you implement [`IFuseOperations`](https://github.com/LTRData/FuseDotNet/blob/master/FuseDotNet/IFuseOperations.cs),
+use the tables below to update your class, then check the behavior of open files.
+
+## API changes at a glance
+
+| Area | 2.x | 3.0 |
+| --- | --- | --- |
+| Rename | `Rename(from, to)`, optional `IFuseRenameWithFlags` | `Rename(from, to, flags)` on `IFuseOperations` |
+| Initialization | `Init(ref info)`, optional `IFuseInitWithConfig` | `Init(ref info, ref config)` on `IFuseOperations` |
+| File metadata and size | One signature per operation | [Two overloads](#optional-native-file-information) for each of five operations |
+| `FuseFileInfo.options` | Field, enum based on `long` | Property, enum based on `uint` |
+| `TimeSpec.tv_sec` | `nint` | `long` on all architectures |
+| `Fuse.CallMain` | Returns `PosixResult` | Returns `FuseMainResult` |
+| Nonzero libfuse status from `Mount` | Throws `PosixException` | Throws `FuseMountException` |
 
 ## Rename and initialization
 
 Remove `IFuseRenameWithFlags` and `IFuseInitWithConfig` from your class declaration.
-Keep their longer method signatures on `IFuseOperations` and remove the old overloads.
-The proxy calls each operation exactly once.
+If you already implemented them, keep the longer signatures and remove the old
+overloads once callers have migrated. For explicit interface implementations,
+change the qualifier to `IFuseOperations`. The proxy calls each operation once.
+
+For example, consider a 2.x implementation that supports ordinary rename and
+accepts the default mount configuration. The examples use `FuseDotNet` and
+`LTRData.Extensions.Native.Memory`. `RenameByPath` is your existing rename logic.
+
+**2.x**
+
+```csharp
+public PosixResult Rename(ReadOnlyNativeMemory<byte> from,
+    ReadOnlyNativeMemory<byte> to) => RenameByPath(from, to);
+
+public void Init(ref FuseConnInfo info) { }
+```
+
+**3.0**
 
 ```csharp
 public PosixResult Rename(ReadOnlyNativeMemory<byte> from,
@@ -23,37 +57,41 @@ public PosixResult Rename(ReadOnlyNativeMemory<byte> from,
 
 public void Init(ref FuseConnInfo info, ref FuseConfig config)
 {
-    info.want |= info.capable & FuseCapabilities.DirectIoAllowMmap;
+    // Keep libfuse's defaults and the caller's command-line settings.
 }
 ```
 
-Here `RenameByPath` stands for the filesystem's ordinary rename implementation. Only
-accept `NoReplace` if an existing destination is protected atomically. Only accept
-`Exchange` if both entries can be swapped atomically. The wrapper rejects invalid
-combinations and unknown flags before calling your implementation.
+Reject unsupported flags before changing either entry. Implement `NoReplace` only
+if you can protect an existing destination atomically. Checking for existence
+before an ordinary rename leaves a race. `Exchange` requires an atomic swap of
+two existing entries. The wrapper rejects conflicting or unknown flags with
+`EINVAL` before calling your implementation.
 
-The example opts into shared mappings of direct I/O files on capable systems. Request
-only features your implementation supports. The seven new names in `FuseCapabilities`
-describe native bits and do not install additional operations. Leave the initialized
-configuration unchanged unless your filesystem needs different settings.
+In `Init`, change only the fields you need. The supported `FuseConfig` prefix ends
+at `auto_cache`. Enable `hard_remove` only if you can serve open files after unlink.
+Request only capabilities your implementation supports. For example, if you
+support shared mappings of direct I/O files, use
+`info.want |= info.capable & FuseCapabilities.DirectIoAllowMmap;` inside `Init`.
+Both references are valid only until the callback returns.
 
 ## Optional native file information
 
-Implement two overloads for each operation below. For the second overload, append
-`ref FuseFileInfo fileInfo` to the listed parameters.
+Keep your existing overload and add the one in the last column. Both return
+`PosixResult`. The longer signature appends `ref FuseFileInfo fileInfo` to the
+parameters in the middle column.
 
-| Method | Parameters without file information |
-| --- | --- |
-| GetAttr | `ReadOnlyNativeMemory<byte> path, out FuseFileStat stat` |
-| ChMod | `NativeMemory<byte> path, PosixFileMode mode` |
-| ChOwn | `NativeMemory<byte> path, int uid, int gid` |
-| Truncate | `ReadOnlyNativeMemory<byte> path, long size` |
-| UTime | `ReadOnlyNativeMemory<byte> path, TimeSpec atime, TimeSpec mtime` |
+| Method | Parameters without file information | Add to a 2.x class |
+| --- | --- | --- |
+| `GetAttr` | `ReadOnlyNativeMemory<byte> path, out FuseFileStat stat` | Shorter overload |
+| `ChMod` | `NativeMemory<byte> path, PosixFileMode mode` | Longer overload |
+| `ChOwn` | `NativeMemory<byte> path, int uid, int gid` | Longer overload |
+| `Truncate` | `ReadOnlyNativeMemory<byte> path, long size` | Longer overload |
+| `UTime` | `ReadOnlyNativeMemory<byte> path, TimeSpec atime, TimeSpec mtime` | Shorter overload |
 
-The first overload runs when libfuse passes a NULL pointer, even if the file happens
-to be open. The second runs for any non-NULL pointer, including one with no Context.
-An absent native path appears as an empty memory view. Use the existing handle when
-the path could be missing, renamed, unlinked or reused.
+The **shorter overload** runs when libfuse passes a NULL file information pointer,
+even for an open file. The **longer overload** runs for any non-NULL pointer,
+even if `fileInfo.Context` is null. An absent path appears as an empty memory
+view. The proxy never retries an error through the other overload.
 
 An implementation with immutable names can forward to common path logic if it can
 guarantee the path still identifies the same object. For example, a filesystem using
@@ -73,17 +111,30 @@ public PosixResult GetAttr(ReadOnlyNativeMemory<byte> path, out FuseFileStat sta
 }
 ```
 
-For writable files see [MirrorFs](../MirrorFs/MirrorFsOperations.cs). Its handle-based
-`Truncate` resizes the original file through its descriptor, even after unlink.
-`Read` and `Write` use explicit offsets for ordinary I/O. An invalid handle
-returns `EBADF`. The proxy never retries an error through the other overload.
+For writable files, a path might already identify a replacement file. Suppose
+you store an `OpenFile` object in `Context` during `Open` or `Create`, and its
+`SetLength` method returns a `PosixResult`. Keep your 2.x path-based `Truncate`
+and add the handle-based overload below.
+
+```csharp
+public PosixResult Truncate(ReadOnlyNativeMemory<byte> path, long size,
+    ref FuseFileInfo fileInfo)
+    => fileInfo.Context is OpenFile file ? file.SetLength(size) : PosixResult.EBADF;
+```
+
+This implementation requires a valid handle. Follow the same identity checks
+for attribute reads and changes. If an operation is unsupported, return an
+appropriate error from both overloads. [MirrorFs](https://github.com/LTRData/FuseDotNet/blob/master/MirrorFs/MirrorFsOperations.cs)
+shows one way to keep using the original descriptor after a rename or unlink.
 
 ## Timestamps and ARM32 file sizes
 
 `TimeSpec.tv_sec` is now a `long`. Keep it as a 64-bit value when handling
 timestamps after January 2038. The new `TimeSpec(long seconds, nint nanoseconds)`
 constructor also preserves sub-millisecond precision. The single-argument
-constructor still takes Unix milliseconds.
+constructor taking a single `long` still takes Unix milliseconds. In `UTime`,
+handle each timestamp independently. Check `IsOmit` before converting the time
+and preserve that attribute. `IsPseudoNow` requests the current time.
 
 Use `FuseFileStat` for file attributes. On Linux i386 and ARM32 the wrapper
 detects the time layout of the loaded libfuse once and marshals both `stat`
@@ -108,12 +159,15 @@ those fields passed by ref with an explicit read and assignment.
 
 ## File options
 
-`FuseFileInfoOptions` now uses uint. The `options` field became a property. Ordinary
+`FuseFileInfoOptions` now uses `uint`. The `options` field became a property. Ordinary
 assignments such as `fileInfo.options |= FuseFileInfoOptions.direct_io;` still work.
 Replace field references passed by ref with an explicit read, update and assignment.
 Remove hand-written offset and padding workarounds. The wrapper exposes only the
 supported native prefix, and the managed type size is unsuitable for allocating native
-arrays. Never retain callback references or make a second owner of the Context handle.
+arrays. Never retain callback references or make a second owner of the `Context`
+handle. Dispose resources you own and clear `fileInfo.Context` once in `Release`
+or `ReleaseDir`. Clearing the property frees the managed handle without disposing
+the object it referenced.
 
 The property reads the loaded libfuse package version once. It accounts for the displaced
 bits in 3.14.1–3.16, including `parallel_direct_writes`, and preserves unrecognized native
@@ -125,8 +179,12 @@ the reported package version need independent verification.
 ## Main procedure and errors
 
 `Fuse.CallMain` returns `FuseMainResult`. Compare with `FuseMainResult.Success`.
-Catch `FuseMountException` for failures from Mount and use its Result, including in
-a FuseService.Error handler. The numerical result can be used as a process exit code.
+When libfuse reports a failure from `Mount`, catch `FuseMountException` and read
+its `Result`. The exception derives directly from `Exception`, so a 2.x
+`catch (PosixException)` will miss it. In a `FuseService.Error` handler, check
+`e.Exception` for the same type. The numeric result can serve as a process exit
+code. This example assumes a method returning `int` and an argument list that
+includes the program name.
 
 ```csharp
 try
@@ -145,5 +203,22 @@ The [public header](https://github.com/libfuse/libfuse/blob/fuse-3.18.2/include/
 describes codes 1–7. The [3.18.2 implementation](https://github.com/libfuse/libfuse/blob/fuse-3.18.2/lib/helper.c)
 uses 7 for a loop configuration failure and 8 for an error while running the loop.
 Unknown results retain their integer value. Consult standard error for native diagnostics.
-Continue using PosixResult for filesystem operations and TryUnmount, and PosixException
-for failures of Unmount.
+Continue returning `PosixResult` from filesystem operations. `Fuse.TryUnmount`
+still reports a `PosixResult` through its output parameter, and `Fuse.Unmount`
+still throws `PosixException` on native failure.
+
+## Before deploying
+
+- [ ] Rebuild the host and all implementations. Load each plug-in using the
+      same 3.x assembly the host will deploy.
+- [ ] Exercise both overloads of each affected callback, including a supplied
+      `FuseFileInfo` with no context. Verify that an error causes no second call.
+- [ ] Check ordinary rename, an occupied destination with `NoReplace` and an
+      `Exchange` request. Verify both entries are unchanged on rejection.
+- [ ] Mount with disposable data. Keep a file open, rename it and create another
+      file at its old path. Read attributes and truncate through the original
+      descriptor. Check that the replacement stays intact, then repeat after unlink.
+- [ ] Check timestamp precision and both sentinel values. On 32-bit Linux, verify
+      the libfuse time ABI before testing a date in 2100 and a file over 4 GiB.
+- [ ] Exercise a failed mount and a successful mount/unmount cycle. Check the
+      reported status and verify that the server exits and releases its handles.

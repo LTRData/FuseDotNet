@@ -14,6 +14,12 @@ dotnet add package LTRData.FuseDotNet
 
 The C# namespace is `FuseDotNet`.
 
+**Upgrading from 2.x?** Version 3.0 breaks source and binary compatibility.
+Rebuild applications and filesystem implementations together. The
+[migration guide](docs/migrating-to-3.0.md) lists the required callback
+changes and checks to run before deploying. It ships in the NuGet package
+alongside the [consumer README](docs/nuget-readme.md).
+
 | Project | Purpose |
 | --- | --- |
 | [FuseDotNet](https://github.com/LTRData/FuseDotNet/tree/master/FuseDotNet) | Library, callback interface, mount/unmount helpers and service lifecycle. |

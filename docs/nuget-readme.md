@@ -1,0 +1,54 @@
+# FuseDotNet
+
+Implement a FUSE 3 filesystem in C# on Linux or FreeBSD. FuseDotNet passes paths
+and data buffers to your callbacks as views over native memory, avoiding a copy
+for each request.
+
+## Upgrading from 2.x
+
+**3.0 breaks source and binary compatibility. Rebuild every filesystem implementation
+and application that uses FuseDotNet.** Update plug-ins and their hosts together.
+
+Read the [2.x to 3.0 migration guide](https://github.com/LTRData/FuseDotNet/blob/master/docs/migrating-to-3.0.md)
+before deploying. The same guide is included in this package at
+`docs/migrating-to-3.0.md`.
+
+- **Implementing a filesystem?** Move flagged `Rename` and configurable `Init` into
+  `IFuseOperations`. Implement both overloads of `GetAttr`, `ChMod`, `ChOwn`,
+  `Truncate` and `UTime`. The native pointer selects the overload, even when
+  `fileInfo.Context` is null. Use the open handle if a name can change or disappear.
+- **Hosting a filesystem?** Check `Fuse.CallMain` against `FuseMainResult.Success`.
+  Catch `FuseMountException` when `Mount` reports a libfuse failure. Unmount
+  errors still use `PosixException`.
+- **Working with native layouts?** Review `FuseFileInfo.options`, the underlying
+  type of `FuseFileInfoOptions` and the 64-bit seconds in `TimeSpec`. On 32-bit
+  Linux, use a time64 build of libfuse to set dates beyond January 2038.
+
+## Mounting a filesystem
+
+Install **libfuse 3** for the architecture of your process. The host needs kernel
+FUSE support, a mount point and permission to mount. The package supports Linux
+x86, x64, ARM32 and ARM64, and FreeBSD x64 and ARM64.
+
+Implement [`IFuseOperations`](https://github.com/LTRData/FuseDotNet/blob/master/FuseDotNet/IFuseOperations.cs).
+For a foreground, single-threaded mount, pass your implementation and an existing
+mount directory to a method like this one.
+
+```csharp
+using FuseDotNet;
+
+static void Run(IFuseOperations operations, string mountPoint)
+{
+    operations.Mount(new[] { "myfs", "-f", "-s", mountPoint });
+}
+```
+
+`Mount` blocks until the filesystem is unmounted or the session fails. Keep the
+operations instance and backing resources alive until it returns. Without `-s`,
+callbacks can run concurrently. Use callback paths, buffers and references only
+during the call. Return a `PosixResult` error for unsupported operations.
+
+See [TempFs](https://github.com/LTRData/FuseDotNet/tree/master/TempFs) for a
+small example and [MirrorFs](https://github.com/LTRData/FuseDotNet/tree/master/MirrorFs)
+for operations on open files. MirrorFs can modify the backing directory. Use
+disposable data when trying it.
